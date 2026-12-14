@@ -1,0 +1,193 @@
+# project-of-projects: Architecture
+
+A local dashboard to curate and follow my GitHub projects. It lists every repo I own, lets me pick the ones that belong here, and shows each picked project's activity, issues, PRs, images and progress. Ideas become GitHub issues.
+
+Status lives on the GitHub Project board, not in this document.
+
+## Goals
+
+1. List all my repos (via `gh`) as cards.
+2. Select the repos that belong in the dashboard. **A repo can be selected only if it has been initialized with [projects-cli](https://github.com/DereckAn/projects-cli)** (`da-proj --init`), meaning it has a valid `.project-metadata.mdx`.
+3. For each selected project: last commits, changes (+/-), dates, open issues, open PRs, images and a progress timeline.
+4. Write down ideas as GitHub issues, from the dashboard or from Claude (`/gh-issue-flow`).
+5. Let Claude read and act on the same data (MCP server + skill).
+
+Non-goals for now: hosting it online, multi-user, a database.
+
+## System overview
+
+```
+            ┌──────────────── browser ────────────────┐
+            │  web/ (React + Vite)                     │
+            │  Catalog · Project view · Ideas · Images │
+            └───────────────┬─────────────────────────┘
+                            │ HTTP JSON (localhost)
+┌───────────────────────────▼───────────────────────────┐
+│ crates/server (Axum)  ─┐                               │
+│ crates/mcp   (rmcp)   ─┼──► crates/core                │
+│                        │     ├─ gh.rs   shells out to `gh api graphql` / `gh issue create`
+│                        │     ├─ meta.rs parses .project-metadata.mdx (front matter)
+│                        │     └─ store.rs reads/writes projects.toml
+└────────────────────────┴───────────────────────────────┘
+                            │
+                      GitHub (through the user's `gh` login)
+```
+
+| Component | Job |
+|---|---|
+| `crates/core` | All GitHub access and parsing. The only place that talks to `gh`. Shared by the server and the MCP server. |
+| `crates/server` | Local Axum server: JSON API + serves the built `web/` files. Proxies images from private repos. |
+| `crates/mcp` | MCP server over stdio so Claude can list projects, read activity and add ideas. |
+| `web/` | Dashboard UI. |
+| `skills/project-of-projects/` | Claude skill: how to use the MCP tools together with `/gh-issue-flow`. |
+| `projects.toml` | The list of selected repos (git-tracked, hand-editable). |
+
+### How "initialized" is checked
+
+One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx")`. If it is null, the repo shows a **Not initialized** badge and the Select button is disabled. The front matter is checked against the fields in `.project-schema.json` (title, category, type, status, technologies, images).
+
+### Key flows
+
+**Catalog.** `gh api graphql` → `viewer.repositories` (name, description, updatedAt, isPrivate, metadata blob, cover image path) → cards. One paginated query, so ~1 call for 100 repos.
+
+**Select.** Click Select → server re-checks the metadata → appends to `projects.toml`. Not initialized → refused with the command to run.
+
+**Initialize a new repo.**
+- M1 (manual): the card shows `gh repo clone owner/repo && cd repo && bunx da-proj --init`, ready to copy.
+- M4 (automated): projects-cli gets a non-interactive mode (`--init --yes --from <json>`). The server clones into a cache dir, runs it with values typed in a dashboard form, pushes a branch and opens a PR with `gh pr create`. The repo becomes selectable once the PR merges. A PR, not a direct push, so nothing lands on `main` unreviewed.
+
+**Project view.** One GraphQL query per project: default-branch history (oid, headline, committedDate, additions, deletions, author), open issues, open PRs (with review state and checks), releases, and the metadata blob. Commit diffs load on demand (`gh api repos/{o}/{r}/commits/{sha}`).
+
+**Images and progress.** Images come from each repo's `proj-images/` (already created by projects-cli):
+- `proj-images/cover.webp`: card image.
+- `proj-images/progress/YYYY-MM-DD-<slug>.webp`: progress timeline, sorted by the date in the file name. (New convention, added to projects-cli in M4.)
+
+Private repos can't use raw GitHub URLs from the browser, so the server fetches `GET /api/img/{owner}/{repo}/{path}` through `gh api ... -H "Accept: application/vnd.github.raw"`.
+
+**Ideas.** An idea is a GitHub issue with the `idea` label in the project's repo. Dashboard form → `gh issue create --label idea`. From Claude, `/gh-issue-flow` does the same and also adds it to the Project board. The dashboard lists `idea` issues separately from the other issues.
+
+## Stack
+
+| Area | Choice | Why |
+|---|---|---|
+| Backend | Rust, Axum, Tokio | Preferred language; Axum is the most-used Rust web framework. |
+| GitHub access | `gh` CLI via `tokio::process` | Uses the existing `gh` login, so there's no token to manage. GraphQL keeps it to one call per view. |
+| Metadata parsing | `serde` + `serde_yaml` on the front matter | The MDX body isn't needed. |
+| Cache | In-memory map with a TTL (~60 s) | Enough for a single-user local tool. |
+| MCP | `rmcp` (official Rust MCP SDK) | Same language and same `core` crate as the server. |
+| Frontend | React + Vite + TypeScript + Tailwind + TanStack Query | More mature than the Rust options (Leptos, Dioxus) for cards, galleries, diff views and charts. See Open questions. |
+| projects-cli | Stays TypeScript (Bun, published to npm) | It works and is published. A Rust rewrite is an open question. |
+
+## Code layout (planned)
+
+```
+Cargo.toml              # workspace
+crates/core/src/{lib,gh,meta,store}.rs
+crates/server/src/main.rs
+crates/mcp/src/main.rs
+web/                    # Vite app; `npm run build` → web/dist, served by the server
+skills/project-of-projects/SKILL.md
+projects.toml
+Containerfile           # multi-stage: build web + Rust, small runtime image with gh and bun
+compose.yaml            # works with `docker compose` and `podman compose`
+```
+
+## Data model
+
+`projects.toml`, the only stored state. Everything else is read live from GitHub.
+
+```toml
+[[project]]
+repo = "DereckAn/open-garage"
+added = 2026-12-13
+pinned = true           # optional, shows first
+```
+
+## HTTP API (planned)
+
+| Route | Returns |
+|---|---|
+| `GET /api/repos` | All my repos + `initialized` flag + cover path |
+| `GET /api/projects` | Selected projects with summary stats |
+| `POST /api/projects` `{repo}` | Select (400 if not initialized) |
+| `DELETE /api/projects/{owner}/{repo}` | Unselect |
+| `GET /api/projects/{owner}/{repo}` | Commits, issues, PRs, releases, metadata, images |
+| `GET /api/projects/{owner}/{repo}/commits/{sha}` | Commit diff |
+| `POST /api/projects/{owner}/{repo}/ideas` `{title, body}` | Creates an `idea` issue |
+| `GET /api/img/{owner}/{repo}/{*path}` | Image bytes (proxied) |
+
+## MCP tools (planned)
+
+`list_projects`, `project_activity(repo)`, `list_ideas(repo)`, `add_idea(repo, title, body)`, `check_initialized(repo)`.
+
+## Configuration
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `POP_PORT` | `4321` | Local server port |
+| `POP_CACHE_TTL` | `60` | Seconds to cache GitHub responses |
+| `POP_CLONE_DIR` | `~/.cache/project-of-projects/clones` | Where M4 clones repos to run projects-cli |
+| `POP_DATA_DIR` | current directory | Folder holding `projects.toml` (the repo checkout, mounted at `/data` in the container) |
+| `GH_TOKEN` | unset | Used by `gh` inside the container; set from the host with `gh auth token` |
+
+Requires `gh auth status` with the `repo`, `read:org` and `project` scopes.
+
+## Deployment and operations
+
+Local only, on macOS, Linux and Windows. Two ways to run it:
+
+**Container (default on every PC).** Needs Docker or Podman, `git` and a logged-in `gh` on the host. The image is prebuilt for amd64 and arm64 and published to `ghcr.io/dereckan/project-of-projects`, so no Rust or Node toolchain is needed on the host.
+
+```bash
+git clone git@github.com:DereckAn/project-of-projects.git && cd project-of-projects
+GH_TOKEN=$(gh auth token) docker compose up        # or: podman compose up
+```
+
+```powershell
+$env:GH_TOKEN = gh auth token; docker compose up   # Windows PowerShell
+```
+
+Then open `http://localhost:4321`. The host's `gh` login can't be mounted (macOS and Windows keep it in the system keychain), so the token goes in as `GH_TOKEN` and never touches a file. The repo checkout is mounted at `/data`, so `projects.toml` stays in git and `git pull` syncs the selection between PCs. The clone cache (M4) is a named volume.
+
+**Native (for development).** `cargo run -p server` with `gh` logged in.
+
+The MCP server runs the same image: Claude Code's MCP config calls `docker run -i --rm -e GH_TOKEN -v <repo>:/data ghcr.io/dereckan/project-of-projects mcp`.
+
+## Roadmap
+
+Board: [project-of-projects](https://github.com/users/DereckAn/projects/12). Milestones are GitHub milestones; each epic's sub-issues are its scope.
+
+| Milestone | Epic |
+|---|---|
+| M0 · Foundations | [#1 Running skeleton](https://github.com/DereckAn/project-of-projects/issues/1) |
+| M1 · Catalog & selection | [#2 Pick which repos belong in the dashboard](https://github.com/DereckAn/project-of-projects/issues/2) |
+| M2 · Project view | [#3 See a project's activity and images](https://github.com/DereckAn/project-of-projects/issues/3) |
+| M3 · Ideas | [#4 Capture ideas as GitHub issues](https://github.com/DereckAn/project-of-projects/issues/4) |
+| M4 · projects-cli upgrade | [#5 Initialize repos from the dashboard](https://github.com/DereckAn/project-of-projects/issues/5) |
+| M5 · Claude integration | [#6 Claude can read projects and add ideas](https://github.com/DereckAn/project-of-projects/issues/6) |
+
+Suggested order: M0 → M1 → M2 → M3 → M5 → M4. M4 touches another repo, and the manual init command covers it until then.
+
+## Open questions
+
+| Question | Default if nobody decides |
+|---|---|
+| Frontend in Rust (Leptos) instead of React? | React. Revisit if the UI stays simple. |
+| Rewrite projects-cli in Rust? | No. Only add the non-interactive mode. |
+| Browser + local server, or a desktop app (Tauri)? | Browser + server. Tauri can wrap the same `web/` and `core` later. |
+| Repos from orgs as well as my own account? | Own account only. Add `--owner` filters when needed. |
+
+## Decisions log
+
+| Date | Decision | Why | Issue |
+|---|---|---|---|
+| 2026-12-14 | Ship as a container image (Docker or Podman), prebuilt on GHCR for amd64 and arm64 | Same one-command start on Windows, Linux and both Macs without installing Rust or Node; token passed with `GH_TOKEN` because the host keychain can't be mounted | — |
+| 2026-12-14 | Run locally only; AWS Amplify hosting considered and deferred | Hosting would need a GitHub token, auth, external storage for the selection and a Lambda for the Rust API; not worth it yet | — |
+| 2026-12-13 | GitHub access through the `gh` CLI, not a token + octocrab | Reuses the existing login; no secrets in this repo | — |
+| 2026-12-13 | Selection stored in `projects.toml`, no database | Single user, tiny list; git history is the audit trail | — |
+| 2026-12-13 | Ideas are GitHub issues labeled `idea` | One place for ideas and work; works with `/gh-issue-flow` | — |
+| 2026-12-13 | "Initialized" = valid `.project-metadata.mdx` on the default branch | It's the file projects-cli writes; checkable in the same GraphQL query | — |
+
+## How this document is maintained
+
+Follows `/gh-issue-flow` section 6: doc edits ship in the same PR as the code, the Decisions log is append-only and newest first, and the Roadmap holds links only.
