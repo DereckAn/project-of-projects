@@ -11,6 +11,7 @@ Status lives on the GitHub Project board, not in this document.
 3. For each selected project: last commits, changes (+/-), dates, open issues, open PRs, images and a progress timeline.
 4. Write down ideas as GitHub issues, from the dashboard or from Claude (`/gh-issue-flow`).
 5. Let Claude read and act on the same data (MCP server + skill).
+6. See each project's releases and GitHub Packages, and publish a release (app binaries, Minecraft mod `.jar` files) from the dashboard.
 
 Non-goals for now: hosting it online, multi-user, a database.
 
@@ -115,6 +116,8 @@ pinned = true           # optional, shows first
 | `GET /api/projects/{owner}/{repo}/commits/{sha}` | Commit diff |
 | `POST /api/projects/{owner}/{repo}/ideas` `{title, body}` | Creates an `idea` issue |
 | `GET /api/img/{owner}/{repo}/{*path}` | Image bytes (proxied) |
+| `GET /api/projects/{owner}/{repo}/releases` | Releases with their files, and the repo's GitHub Packages |
+| `POST /api/projects/{owner}/{repo}/releases` (multipart: tag, notes, files) | Creates a release with `gh release create` |
 
 ## MCP tools (planned)
 
@@ -128,9 +131,10 @@ pinned = true           # optional, shows first
 | `POP_CACHE_TTL` | `60` | Seconds to cache GitHub responses |
 | `POP_CLONE_DIR` | `~/.cache/project-of-projects/clones` | Where M4 clones repos to run projects-cli |
 | `POP_DATA_DIR` | current directory | Folder holding `projects.toml` (the repo checkout, mounted at `/data` in the container) |
+| `MODRINTH_TOKEN` | unset | Only for publishing mod versions to Modrinth (#33) |
 | `GH_TOKEN` | unset | Used by `gh` inside the container; set from the host with `gh auth token` |
 
-Requires `gh auth status` with the `repo`, `read:org` and `project` scopes.
+Requires `gh auth status` with the `repo`, `read:org`, `project` and `read:packages` scopes (`gh auth refresh -s read:packages`).
 
 ## Deployment and operations
 
@@ -165,8 +169,9 @@ Board: [project-of-projects](https://github.com/users/DereckAn/projects/12). Mil
 | M3 · Ideas | [#4 Capture ideas as GitHub issues](https://github.com/DereckAn/project-of-projects/issues/4) |
 | M4 · projects-cli upgrade | [#5 Initialize repos from the dashboard](https://github.com/DereckAn/project-of-projects/issues/5) |
 | M5 · Claude integration | [#6 Claude can read projects and add ideas](https://github.com/DereckAn/project-of-projects/issues/6) |
+| M6 · Releases and packages | [#29 See and publish releases and packages](https://github.com/DereckAn/project-of-projects/issues/29) |
 
-Suggested order: M0 → M1 → M2 → M3 → M5 → M4. M4 touches another repo, and the manual init command covers it until then.
+Suggested order: M0 → M1 → M2 → M3 → M6 → M5 → M4. M4 touches another repo, and the manual init command covers it until then.
 
 ## Open questions
 
@@ -181,6 +186,7 @@ Suggested order: M0 → M1 → M2 → M3 → M5 → M4. M4 touches another repo,
 
 | Date | Decision | Why | Issue |
 |---|---|---|---|
+| 2026-12-14 | Binaries and mod `.jar` files are published as GitHub Releases, not GitHub Packages; the dashboard reads Packages but doesn't publish to them | Releases give public, no-login downloads; Packages are for package managers and are built by each repo's CI | #29 |
 | 2026-12-14 | Ship as a container image (Docker or Podman), prebuilt on GHCR for amd64 and arm64 | Same one-command start on Windows, Linux and both Macs without installing Rust or Node; token passed with `GH_TOKEN` because the host keychain can't be mounted | — |
 | 2026-12-14 | Run locally only; AWS Amplify hosting considered and deferred | Hosting would need a GitHub token, auth, external storage for the selection and a Lambda for the Rust API; not worth it yet | — |
 | 2026-12-13 | GitHub access through the `gh` CLI, not a token + octocrab | Reuses the existing login; no secrets in this repo | — |
