@@ -1,0 +1,8 @@
+[package]
+# "core" would shadow Rust's built-in core crate, so the package is pop-core.
+name = "pop-core"
+version.workspace = true
+edition.workspace = true
+
+[lints]
+workspace = true

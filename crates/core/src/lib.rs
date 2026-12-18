@@ -1,0 +1,1 @@
+//! GitHub access and parsing shared by the server and the MCP server.
