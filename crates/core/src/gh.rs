@@ -1,0 +1,205 @@
+//! The only place that talks to GitHub: shells out to the user's `gh` login.
+
+use std::fmt;
+use std::io::ErrorKind;
+use std::process::Stdio;
+
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use tokio::io::AsyncWriteExt;
+use tokio::process::Command;
+
+#[derive(Debug)]
+pub enum GhError {
+    /// `gh` is not on PATH.
+    NotInstalled,
+    /// `gh` is installed but has no login (or the token is invalid).
+    NotLoggedIn,
+    /// GitHub answered with GraphQL errors.
+    GraphQl(Vec<String>),
+    /// Anything else: `gh` failed, or its output was not what we expected.
+    Other(String),
+}
+
+impl fmt::Display for GhError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotInstalled => {
+                write!(
+                    f,
+                    "`gh` was not found. Install it from https://cli.github.com"
+                )
+            }
+            Self::NotLoggedIn => write!(f, "`gh` is not logged in. Run `gh auth login`"),
+            Self::GraphQl(msgs) => write!(f, "GitHub GraphQL error: {}", msgs.join("; ")),
+            Self::Other(msg) => write!(f, "gh failed: {msg}"),
+        }
+    }
+}
+
+impl std::error::Error for GhError {}
+
+/// Runs `gh api graphql` with `query` and `vars`, returning the `data` field as `T`.
+pub async fn graphql<T: DeserializeOwned>(query: &str, vars: Value) -> Result<T, GhError> {
+    // The whole request goes in on stdin, so variables keep their JSON types
+    // and nothing needs shell quoting.
+    let body = json!({ "query": query, "variables": vars }).to_string();
+
+    let mut child = Command::new("gh")
+        .args(["api", "graphql", "--input", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| match e.kind() {
+            ErrorKind::NotFound => GhError::NotInstalled,
+            _ => GhError::Other(e.to_string()),
+        })?;
+
+    let mut stdin = child.stdin.take().expect("stdin is piped");
+    stdin
+        .write_all(body.as_bytes())
+        .await
+        .map_err(|e| GhError::Other(e.to_string()))?;
+    drop(stdin);
+
+    let out = child
+        .wait_with_output()
+        .await
+        .map_err(|e| GhError::Other(e.to_string()))?;
+
+    parse_response(
+        out.status.success(),
+        &out.stdout,
+        &String::from_utf8_lossy(&out.stderr),
+    )
+}
+
+/// Turns `gh`'s output into `T` or a `GhError`. Split out so it can be tested without `gh`.
+fn parse_response<T: DeserializeOwned>(
+    success: bool,
+    stdout: &[u8],
+    stderr: &str,
+) -> Result<T, GhError> {
+    let lower = stderr.to_lowercase();
+    if !success && (lower.contains("gh auth login") || lower.contains("bad credentials")) {
+        return Err(GhError::NotLoggedIn);
+    }
+
+    #[derive(Deserialize)]
+    struct Response {
+        data: Option<Value>,
+        #[serde(default)]
+        errors: Vec<Message>,
+    }
+    #[derive(Deserialize)]
+    struct Message {
+        message: String,
+    }
+
+    let resp: Response = match serde_json::from_slice(stdout) {
+        Ok(r) => r,
+        Err(_) if !success => return Err(GhError::Other(stderr.trim().to_string())),
+        Err(e) => return Err(GhError::Other(format!("unexpected response: {e}"))),
+    };
+    if !resp.errors.is_empty() {
+        return Err(GhError::GraphQl(
+            resp.errors.into_iter().map(|m| m.message).collect(),
+        ));
+    }
+    let Some(data) = resp.data else {
+        let msg = if success {
+            "response has no data"
+        } else {
+            stderr.trim()
+        };
+        return Err(GhError::Other(msg.to_string()));
+    };
+    serde_json::from_value(data).map_err(|e| GhError::Other(format!("unexpected data: {e}")))
+}
+
+const REPO_NAMES: &str = r#"
+query($cursor: String) {
+  viewer {
+    repositories(first: 100, after: $cursor, ownerAffiliations: OWNER, orderBy: {field: NAME, direction: ASC}) {
+      nodes { nameWithOwner }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}"#;
+
+/// `owner/name` of every repo the logged-in user owns, following all pages.
+pub async fn repo_names() -> Result<Vec<String>, GhError> {
+    #[derive(Deserialize)]
+    struct Data {
+        viewer: Viewer,
+    }
+    #[derive(Deserialize)]
+    struct Viewer {
+        repositories: Page,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Page {
+        nodes: Vec<Repo>,
+        page_info: PageInfo,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Repo {
+        name_with_owner: String,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct PageInfo {
+        has_next_page: bool,
+        end_cursor: Option<String>,
+    }
+
+    let mut names = Vec::new();
+    let mut cursor: Option<String> = None;
+    loop {
+        let data: Data = graphql(REPO_NAMES, json!({ "cursor": cursor })).await?;
+        let page = data.viewer.repositories;
+        names.extend(page.nodes.into_iter().map(|r| r.name_with_owner));
+        if !page.page_info.has_next_page {
+            return Ok(names);
+        }
+        cursor = page.page_info.end_cursor;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_data() {
+        let v: Value = parse_response(true, br#"{"data":{"a":1}}"#, "").unwrap();
+        assert_eq!(v, json!({ "a": 1 }));
+    }
+
+    #[test]
+    fn graphql_errors_win_even_with_exit_code() {
+        let out = br#"{"data":null,"errors":[{"message":"boom"}]}"#;
+        match parse_response::<Value>(false, out, "gh: boom") {
+            Err(GhError::GraphQl(m)) => assert_eq!(m, ["boom"]),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn detects_missing_login() {
+        let err = "To get started with GitHub CLI, please run:  gh auth login";
+        assert!(matches!(
+            parse_response::<Value>(false, b"", err),
+            Err(GhError::NotLoggedIn)
+        ));
+        let out = br#"{"message":"Bad credentials","status":"401"}"#;
+        assert!(matches!(
+            parse_response::<Value>(false, out, "gh: Bad credentials (HTTP 401)"),
+            Err(GhError::NotLoggedIn)
+        ));
+    }
+}
