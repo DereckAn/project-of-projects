@@ -1,0 +1,16 @@
+# Works with `docker compose up` and `podman compose up`.
+# Needs GH_TOKEN from the host: GH_TOKEN=$(gh auth token) docker compose up
+services:
+  dashboard:
+    image: ghcr.io/dereckan/project-of-projects:latest
+    build: .
+    ports:
+      - "127.0.0.1:4321:4321"
+    environment:
+      GH_TOKEN: ${GH_TOKEN:-}
+    volumes:
+      - .:/data
+      - clones:/cache/clones
+
+volumes:
+  clones:

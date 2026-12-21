@@ -31,7 +31,10 @@ impl fmt::Display for GhError {
                     "`gh` was not found. Install it from https://cli.github.com"
                 )
             }
-            Self::NotLoggedIn => write!(f, "`gh` is not logged in. Run `gh auth login`"),
+            Self::NotLoggedIn => write!(
+                f,
+                "`gh` is not logged in. Run `gh auth login` (in the container: set GH_TOKEN=$(gh auth token))"
+            ),
             Self::GraphQl(msgs) => write!(f, "GitHub GraphQL error: {}", msgs.join("; ")),
             Self::Other(msg) => write!(f, "gh failed: {msg}"),
         }
