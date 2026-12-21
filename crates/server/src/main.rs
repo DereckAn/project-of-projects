@@ -25,8 +25,10 @@ async fn main() {
         .route("/api/repos", get(repos))
         .fallback_service(web);
 
-    // ponytail: localhost only; the container (#28) will need 0.0.0.0.
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
+    // Localhost by default; the container sets POP_HOST=0.0.0.0 and compose
+    // publishes the port on the host's localhost only.
+    let host = std::env::var("POP_HOST").unwrap_or_else(|_| "127.0.0.1".into());
+    let listener = tokio::net::TcpListener::bind((host.as_str(), port))
         .await
         .unwrap_or_else(|e| panic!("can't listen on port {port}: {e}"));
     println!("project-of-projects on http://localhost:{port}");

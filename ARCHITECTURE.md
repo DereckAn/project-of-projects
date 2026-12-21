@@ -128,6 +128,7 @@ pinned = true           # optional, shows first
 | Variable | Default | Meaning |
 |---|---|---|
 | `POP_PORT` | `4321` | Local server port |
+| `POP_HOST` | `127.0.0.1` | Address the server listens on (`0.0.0.0` in the container; compose still publishes it on the host's localhost only) |
 | `POP_CACHE_TTL` | `60` | Seconds to cache GitHub responses |
 | `POP_CLONE_DIR` | `~/.cache/project-of-projects/clones` | Where M4 clones repos to run projects-cli |
 | `POP_DATA_DIR` | current directory | Folder holding `projects.toml` (the repo checkout, mounted at `/data` in the container) |
@@ -151,7 +152,7 @@ GH_TOKEN=$(gh auth token) docker compose up        # or: podman compose up
 $env:GH_TOKEN = gh auth token; docker compose up   # Windows PowerShell
 ```
 
-Then open `http://localhost:4321`. The host's `gh` login can't be mounted (macOS and Windows keep it in the system keychain), so the token goes in as `GH_TOKEN` and never touches a file. The repo checkout is mounted at `/data`, so `projects.toml` stays in git and `git pull` syncs the selection between PCs. The clone cache (M4) is a named volume.
+Then open `http://localhost:4321`. The host's `gh` login can't be mounted (macOS and Windows keep it in the system keychain), so the token goes in as `GH_TOKEN` and never touches a file. The repo checkout is mounted at `/data`, so `projects.toml` stays in git and `git pull` syncs the selection between PCs. The clone cache (M4) is a named volume at `/cache/clones`. The image is built from `Containerfile` (Debian slim with `gh`, `git` and `bun`) and published by `.github/workflows/image.yml` on every push to `main`.
 
 **Native (for development).** `cargo run -p server` with `gh` logged in.
 
