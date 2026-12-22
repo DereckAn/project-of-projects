@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { FolderGit2, Lightbulb, Search } from 'lucide-react'
+import { FolderGit2, History, Lightbulb, Search } from 'lucide-react'
 import { useState } from 'react'
 
 import { CommandPalette } from '@/components/command-palette'
@@ -22,7 +22,7 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from '@/components/ui/sidebar'
-import { getJson } from '@/api'
+import { getJson, useNow, useSyncedAt } from '@/api'
 import { projectCode, projectColor, repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
 
@@ -52,11 +52,39 @@ export function AppShell({
           <SidebarTrigger />
           <Separator orientation="vertical" className="mr-1 h-4" />
           <div className="min-w-0 truncate text-sm font-medium">{title}</div>
-          <div className="ml-auto flex items-center gap-2">{actions}</div>
+          <div className="ml-auto flex items-center gap-3">
+            <SyncedIndicator />
+            {actions}
+          </div>
         </header>
         <div className="flex-1 px-6 py-8 md:px-10">{children}</div>
       </SidebarInset>
     </SidebarProvider>
+  )
+}
+
+const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
+
+/** "Synced 2 min ago": age of the oldest GitHub data on the page. */
+function SyncedIndicator() {
+  const synced = useSyncedAt()
+  const now = useNow(15_000)
+  if (synced === null) return null
+  const secs = Math.max(0, Math.round((now - synced) / 1000))
+  const text =
+    secs < 45
+      ? 'just now'
+      : secs < 3600
+        ? relative.format(-Math.round(secs / 60), 'minute')
+        : relative.format(-Math.round(secs / 3600), 'hour')
+  return (
+    <span
+      className="hidden items-center gap-1.5 text-xs text-muted-foreground sm:flex"
+      title={new Date(synced).toLocaleString()}
+    >
+      <History className="size-3.5" />
+      Synced {text}
+    </span>
   )
 }
 

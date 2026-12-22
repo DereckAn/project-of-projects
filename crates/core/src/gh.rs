@@ -1,11 +1,13 @@
 //! The only place that talks to GitHub: shells out to the user's `gh` login.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::fmt;
+use std::future::Future;
 use std::io::ErrorKind;
 use std::process::Stdio;
 use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -59,10 +61,32 @@ static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(|| {
     Mutex::new(Cache::new(Duration::from_secs(secs)))
 });
 
+tokio::task_local! {
+    /// The oldest fetch time of the GitHub data used while handling one request.
+    static SYNCED: Cell<Option<SystemTime>>;
+}
+
+/// Runs `f` and also returns when the oldest GitHub data it used was fetched
+/// (None if it used none). The server puts this in a response header.
+pub async fn track_sync<F: Future>(f: F) -> (F::Output, Option<SystemTime>) {
+    SYNCED
+        .scope(Cell::new(None), async {
+            let out = f.await;
+            (out, SYNCED.with(Cell::get))
+        })
+        .await
+}
+
+fn note_sync(fetched: SystemTime) {
+    // Outside track_sync (tests, the example) there's nothing to record.
+    let _ = SYNCED.try_with(|c| c.set(Some(c.get().map_or(fetched, |old| old.min(fetched)))));
+}
+
 /// GraphQL `data` keyed by query + variables, each entry valid for `ttl`.
 struct Cache {
     ttl: Duration,
-    entries: HashMap<String, (Instant, Value)>,
+    /// key → (stored at, fetched at wall-clock time, data)
+    entries: HashMap<String, (Instant, SystemTime, Value)>,
 }
 
 impl Cache {
@@ -73,17 +97,17 @@ impl Cache {
         }
     }
 
-    fn get(&self, key: &str, now: Instant) -> Option<Value> {
-        let (stored, data) = self.entries.get(key)?;
-        (now.duration_since(*stored) < self.ttl).then(|| data.clone())
+    fn get(&self, key: &str, now: Instant) -> Option<(Value, SystemTime)> {
+        let (stored, fetched, data) = self.entries.get(key)?;
+        (now.duration_since(*stored) < self.ttl).then(|| (data.clone(), *fetched))
     }
 
     fn put(&mut self, key: String, data: Value, now: Instant) {
         // Drop expired entries so the map only holds what's still usable.
         let ttl = self.ttl;
         self.entries
-            .retain(|_, (stored, _)| now.duration_since(*stored) < ttl);
-        self.entries.insert(key, (now, data));
+            .retain(|_, (stored, _, _)| now.duration_since(*stored) < ttl);
+        self.entries.insert(key, (now, SystemTime::now(), data));
     }
 
     fn clear(&mut self) {
@@ -97,10 +121,14 @@ pub async fn graphql<T: DeserializeOwned>(query: &str, vars: Value) -> Result<T,
     let key = format!("{query}\n{vars}");
     let cached = CACHE.lock().unwrap().get(&key, Instant::now());
     let data = match cached {
-        Some(data) => data,
+        Some((data, fetched)) => {
+            note_sync(fetched);
+            data
+        }
         None => {
             let data: Value = graphql_fresh(query, vars).await?;
             CACHE.lock().unwrap().put(key, data.clone(), Instant::now());
+            note_sync(SystemTime::now());
             data
         }
     };
@@ -131,7 +159,10 @@ pub async fn rest<T: DeserializeOwned>(path: &str) -> Result<T, GhError> {
     let key = format!("rest {path}");
     let cached = CACHE.lock().unwrap().get(&key, Instant::now());
     let body = match cached {
-        Some(body) => body,
+        Some((body, fetched)) => {
+            note_sync(fetched);
+            body
+        }
         None => {
             let out = run(&["api", path], b"").await?;
             let body: Value = parse_rest(
@@ -140,6 +171,7 @@ pub async fn rest<T: DeserializeOwned>(path: &str) -> Result<T, GhError> {
                 &String::from_utf8_lossy(&out.stderr),
             )?;
             CACHE.lock().unwrap().put(key, body.clone(), Instant::now());
+            note_sync(SystemTime::now());
             body
         }
     };
@@ -413,16 +445,19 @@ mod tests {
         let mut cache = Cache::new(Duration::from_secs(60));
         let t0 = Instant::now();
         cache.put("q".into(), json!(1), t0);
-        assert_eq!(cache.get("q", t0 + Duration::from_secs(59)), Some(json!(1)));
-        assert_eq!(cache.get("q", t0 + Duration::from_secs(60)), None);
-        assert_eq!(cache.get("other", t0), None);
+        assert_eq!(
+            cache.get("q", t0 + Duration::from_secs(59)).map(|(v, _)| v),
+            Some(json!(1))
+        );
+        assert!(cache.get("q", t0 + Duration::from_secs(60)).is_none());
+        assert!(cache.get("other", t0).is_none());
 
         // A later put drops the expired entry.
         cache.put("r".into(), json!(2), t0 + Duration::from_secs(61));
         assert_eq!(cache.entries.len(), 1);
 
         cache.clear();
-        assert_eq!(cache.get("r", t0 + Duration::from_secs(61)), None);
+        assert!(cache.get("r", t0 + Duration::from_secs(61)).is_none());
     }
 
     #[test]
@@ -433,6 +468,19 @@ mod tests {
         assert!(matches!(e, GhError::NotFound(_)));
         let v: Value = parse_rest(true, br#"{"sha":"abc"}"#, "").unwrap();
         assert_eq!(v["sha"], "abc");
+    }
+
+    #[tokio::test]
+    async fn track_sync_keeps_the_oldest_time() {
+        let early = SystemTime::UNIX_EPOCH + Duration::from_secs(100);
+        let late = SystemTime::UNIX_EPOCH + Duration::from_secs(200);
+        let ((), synced) = track_sync(async {
+            note_sync(late);
+            note_sync(early);
+        })
+        .await;
+        assert_eq!(synced, Some(early));
+        assert_eq!(track_sync(async {}).await.1, None);
     }
 
     #[test]

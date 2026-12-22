@@ -1,6 +1,47 @@
+import type { QueryClient } from '@tanstack/react-query'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+
+// When the GitHub data behind each URL was fetched (from the x-synced-at header).
+// Pages are full loads, so this starts empty on every page.
+const syncedAt = new Map<string, number>()
+const listeners = new Set<() => void>()
+
+function recordSync(url: string, res: Response) {
+  const header = res.headers.get('x-synced-at')
+  if (!header) return
+  syncedAt.set(url.replace(/[?&]refresh=1/, ''), Number(header) * 1000)
+  listeners.forEach((l) => l())
+}
+
+/** The oldest fetch time of the GitHub data on this page, in ms, or null. */
+function oldestSync(): number | null {
+  return syncedAt.size ? Math.min(...syncedAt.values()) : null
+}
+
+export function useSyncedAt(): number | null {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l)
+      return () => listeners.delete(l)
+    },
+    oldestSync,
+  )
+}
+
+/** Re-renders every `ms` so relative times stay current. */
+export function useNow(ms: number): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), ms)
+    return () => clearInterval(id)
+  }, [ms])
+  return now
+}
+
 export async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url)
   if (!res.ok) throw new Error(await res.text())
+  recordSync(url, res)
   return res.json()
 }
 
@@ -11,4 +52,10 @@ export async function send(url: string, method: 'POST' | 'DELETE', body?: unknow
     body: body ? JSON.stringify(body) : undefined,
   })
   if (!res.ok) throw new Error(await res.text())
+}
+
+/** Clears the server's GitHub cache, then refetches every query on the page. */
+export async function refreshAll(queryClient: QueryClient) {
+  await send('/api/refresh', 'POST')
+  await queryClient.invalidateQueries()
 }

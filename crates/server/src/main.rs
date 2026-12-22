@@ -46,6 +46,7 @@ async fn main() {
 
     let app = Router::new()
         .route("/api/me", get(me))
+        .route("/api/refresh", axum::routing::post(refresh))
         .route("/api/repos", get(repos))
         .route("/api/projects", get(list_projects).post(select_project))
         .route(
@@ -62,6 +63,7 @@ async fn main() {
             "/api/projects/{owner}/{repo}/ideas",
             axum::routing::post(create_idea),
         )
+        .layer(axum::middleware::from_fn(synced_header))
         .with_state(state)
         .fallback_service(web);
 
@@ -87,6 +89,28 @@ impl Refresh {
             gh::clear_cache();
         }
     }
+}
+
+/// Adds `x-synced-at` (Unix seconds) when the handler used GitHub data: the time the
+/// oldest piece of it was fetched, so the UI can say "Synced 2 min ago".
+async fn synced_header(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let (mut res, synced) = gh::track_sync(next.run(req)).await;
+    if let Some(secs) = synced
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+    {
+        res.headers_mut().insert(
+            "x-synced-at",
+            secs.to_string().parse().expect("digits are a valid header"),
+        );
+    }
+    res
+}
+
+/// Drops the GitHub cache; the UI then refetches everything on screen.
+async fn refresh() -> StatusCode {
+    gh::clear_cache();
+    StatusCode::NO_CONTENT
 }
 
 async fn me() -> Result<Json<gh::Viewer>, ApiError> {
