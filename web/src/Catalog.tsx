@@ -83,6 +83,7 @@ export default function Catalog() {
   }
 
   const selected = new Set(projects.data?.map((p) => p.repo))
+  const pinned = new Set(projects.data?.filter((p) => p.pinned).map((p) => p.repo))
   const all = repos.data ?? []
   const counts: Record<Filter, number> = {
     all: all.length,
@@ -102,7 +103,14 @@ export default function Catalog() {
         r.description?.toLowerCase().includes(query)),
   )
   const groups: [string, React.ReactNode, Repo[]][] = [
-    ['Selected', icon(Star, 'text-amber-400'), shown.filter((r) => selected.has(r.nameWithOwner))],
+    [
+      'Selected',
+      icon(Star, 'text-amber-400'),
+      // Pinned first.
+      shown
+        .filter((r) => selected.has(r.nameWithOwner))
+        .sort((a, b) => Number(pinned.has(b.nameWithOwner)) - Number(pinned.has(a.nameWithOwner))),
+    ],
     [
       'Initialized',
       icon(CircleCheck, 'text-emerald-400'),
@@ -226,7 +234,12 @@ export default function Catalog() {
               items.length ? (
                 <Group key={label} label={label} icon={icon} count={items.length}>
                   {items.map((r) => (
-                    <RepoRow key={r.nameWithOwner} repo={r} selected={selected.has(r.nameWithOwner)} />
+                    <RepoRow
+                      key={r.nameWithOwner}
+                      repo={r}
+                      selected={selected.has(r.nameWithOwner)}
+                      pinned={pinned.has(r.nameWithOwner)}
+                    />
                   ))}
                 </Group>
               ) : null,
@@ -236,7 +249,12 @@ export default function Catalog() {
         {!loading && !error && shown.length > 0 && view === 'grid' && (
           <ul className="grid gap-3 p-1 sm:grid-cols-2 lg:grid-cols-3">
             {shown.map((r) => (
-              <RepoCard key={r.nameWithOwner} repo={r} selected={selected.has(r.nameWithOwner)} />
+              <RepoCard
+                key={r.nameWithOwner}
+                repo={r}
+                selected={selected.has(r.nameWithOwner)}
+                pinned={pinned.has(r.nameWithOwner)}
+              />
             ))}
           </ul>
         )}
@@ -272,6 +290,28 @@ function Group({
   )
 }
 
+/** Star that pins a selected project to the top of the list and the sidebar. */
+function PinButton({ repo, pinned }: { repo: string; pinned: boolean }) {
+  const queryClient = useQueryClient()
+  const pin = useMutation({
+    mutationFn: () => send(`/api/projects/${repo}`, 'PATCH', { pinned: !pinned }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['projects'] }),
+  })
+  return (
+    <Button
+      size="icon-xs"
+      variant="ghost"
+      aria-pressed={pinned}
+      aria-label={pinned ? `Unpin ${repoName(repo)}` : `Pin ${repoName(repo)}`}
+      title={pinned ? 'Unpin' : 'Pin to the top'}
+      disabled={pin.isPending}
+      onClick={() => pin.mutate()}
+    >
+      <Star className={cn(pinned ? 'fill-amber-400 text-amber-400' : 'text-muted-foreground')} />
+    </Button>
+  )
+}
+
 /** Select / Unselect, shared by the list row and the grid card. */
 function useToggle(repo: Repo, selected: boolean) {
   const queryClient = useQueryClient()
@@ -296,7 +336,7 @@ function StatusBadge({ initialized }: { initialized: boolean }) {
   )
 }
 
-function RepoRow({ repo, selected }: { repo: Repo; selected: boolean }) {
+function RepoRow({ repo, selected, pinned }: { repo: Repo; selected: boolean; pinned: boolean }) {
   const toggle = useToggle(repo, selected)
 
   return (
@@ -304,9 +344,12 @@ function RepoRow({ repo, selected }: { repo: Repo; selected: boolean }) {
       <div className="flex min-w-0 items-center gap-3">
         <ProjectChip repo={repo.nameWithOwner} />
         <div className="min-w-0">
-          <a href={`/projects/${repo.nameWithOwner}`} className="font-medium hover:underline">
-            {repoName(repo.nameWithOwner)}
-          </a>
+          <div className="flex items-center gap-1">
+            <a href={`/projects/${repo.nameWithOwner}`} className="font-medium hover:underline">
+              {repoName(repo.nameWithOwner)}
+            </a>
+            {selected && <PinButton repo={repo.nameWithOwner} pinned={pinned} />}
+          </div>
           <p className="flex items-center gap-1 truncate text-xs text-muted-foreground">
             {repo.isPrivate && <Lock className="size-3 shrink-0" aria-label="Private" />}
             <span className="truncate">{repo.description ?? 'No description'}</span>
@@ -340,7 +383,7 @@ function RepoRow({ repo, selected }: { repo: Repo; selected: boolean }) {
   )
 }
 
-function RepoCard({ repo, selected }: { repo: Repo; selected: boolean }) {
+function RepoCard({ repo, selected, pinned }: { repo: Repo; selected: boolean; pinned: boolean }) {
   const toggle = useToggle(repo, selected)
   const [coverFailed, setCoverFailed] = useState(false)
   const cover = coverFailed ? null : coverUrl(repo)
@@ -365,9 +408,12 @@ function RepoCard({ repo, selected }: { repo: Repo; selected: boolean }) {
         </div>
         <CardContent className="flex flex-1 flex-col gap-2 py-4">
           <div className="flex items-start justify-between gap-2">
-            <a href={`/projects/${repo.nameWithOwner}`} className="font-medium break-all hover:underline">
-              {repoName(repo.nameWithOwner)}
-            </a>
+            <div className="flex items-center gap-1">
+              <a href={`/projects/${repo.nameWithOwner}`} className="font-medium break-all hover:underline">
+                {repoName(repo.nameWithOwner)}
+              </a>
+              {selected && <PinButton repo={repo.nameWithOwner} pinned={pinned} />}
+            </div>
             <StatusBadge initialized={repo.initialized} />
           </div>
           {repo.description && <p className="text-sm text-muted-foreground">{repo.description}</p>}

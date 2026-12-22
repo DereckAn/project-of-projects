@@ -51,7 +51,9 @@ async fn main() {
         .route("/api/projects", get(list_projects).post(select_project))
         .route(
             "/api/projects/{owner}/{repo}",
-            get(project_activity).delete(unselect_project),
+            get(project_activity)
+                .patch(update_project)
+                .delete(unselect_project),
         )
         .route(
             "/api/projects/{owner}/{repo}/commits/{sha}",
@@ -123,7 +125,9 @@ async fn repos(Query(r): Query<Refresh>) -> Result<Json<Vec<gh::Repo>>, ApiError
 }
 
 async fn list_projects(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
-    let projects = store::load(&s.store)?;
+    let mut projects = store::load(&s.store)?;
+    // Pinned first; otherwise the order they were selected in.
+    projects.sort_by_key(|p| !p.pinned);
     // `added` is a TOML date; send it as "YYYY-MM-DD".
     let list: Vec<Value> = projects
         .iter()
@@ -164,6 +168,28 @@ async fn select_project(
     } else {
         StatusCode::OK
     })
+}
+
+#[derive(Deserialize)]
+struct UpdateBody {
+    pinned: bool,
+}
+
+/// Pins or unpins a selected project; 404 if it isn't selected.
+async fn update_project(
+    State(s): State<Shared>,
+    Path((owner, repo)): Path<(String, String)>,
+    Json(body): Json<UpdateBody>,
+) -> Result<StatusCode, ApiError> {
+    let _guard = s.store_lock.lock().unwrap();
+    if store::set_pinned(&s.store, &format!("{owner}/{repo}"), body.pinned)? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(ApiError(
+            StatusCode::NOT_FOUND,
+            format!("{owner}/{repo} is not selected"),
+        ))
+    }
 }
 
 async fn unselect_project(
