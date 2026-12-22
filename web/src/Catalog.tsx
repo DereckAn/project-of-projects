@@ -18,10 +18,10 @@ type Project = { repo: string; added: string; pinned: boolean }
 
 type Filter = 'all' | 'selected' | 'uninitialized'
 
-// ponytail: only public covers load until the image proxy (#18) serves private ones.
+// Through the server's image proxy, so private repos' covers load too.
 function coverUrl(repo: Repo): string | null {
-  if (!repo.cover || repo.isPrivate) return null
-  return `https://raw.githubusercontent.com/${repo.nameWithOwner}/HEAD/${repo.cover.replace(/^\//, '')}`
+  if (!repo.cover) return null
+  return `/api/img/${repo.nameWithOwner}/${repo.cover.replace(/^\//, '')}`
 }
 
 export default function Catalog() {
