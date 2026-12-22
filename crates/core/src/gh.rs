@@ -4,11 +4,13 @@ use std::fmt;
 use std::io::ErrorKind;
 use std::process::Stdio;
 
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
+
+use crate::meta;
 
 #[derive(Debug)]
 pub enum GhError {
@@ -122,18 +124,40 @@ fn parse_response<T: DeserializeOwned>(
     serde_json::from_value(data).map_err(|e| GhError::Other(format!("unexpected data: {e}")))
 }
 
-const REPO_NAMES: &str = r#"
+const REPOS: &str = r#"
 query($cursor: String) {
   viewer {
     repositories(first: 100, after: $cursor, ownerAffiliations: OWNER, orderBy: {field: NAME, direction: ASC}) {
-      nodes { nameWithOwner }
+      nodes {
+        nameWithOwner
+        description
+        updatedAt
+        isPrivate
+        metadata: object(expression: "HEAD:.project-metadata.mdx") { ... on Blob { text } }
+      }
       pageInfo { hasNextPage endCursor }
     }
   }
 }"#;
 
-/// `owner/name` of every repo the logged-in user owns, following all pages.
-pub async fn repo_names() -> Result<Vec<String>, GhError> {
+/// A repo the user owns, as the catalog shows it.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Repo {
+    /// `owner/name`.
+    pub name_with_owner: String,
+    pub description: Option<String>,
+    /// ISO 8601, as GitHub returns it.
+    pub updated_at: String,
+    pub is_private: bool,
+    /// Has a `.project-metadata.mdx` on the default branch that passes [`meta::parse`].
+    pub initialized: bool,
+    /// `images.cover` from the metadata, e.g. `/proj-images/cover.webp`.
+    pub cover: Option<String>,
+}
+
+/// Every repo the logged-in user owns, following all pages, with its metadata checked.
+pub async fn repos() -> Result<Vec<Repo>, GhError> {
     #[derive(Deserialize)]
     struct Data {
         viewer: Viewer,
@@ -145,13 +169,22 @@ pub async fn repo_names() -> Result<Vec<String>, GhError> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Page {
-        nodes: Vec<Repo>,
+        nodes: Vec<Node>,
         page_info: PageInfo,
     }
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
-    struct Repo {
+    struct Node {
         name_with_owner: String,
+        description: Option<String>,
+        updated_at: String,
+        is_private: bool,
+        metadata: Option<Blob>,
+    }
+    #[derive(Deserialize)]
+    struct Blob {
+        /// Null for binary files.
+        text: Option<String>,
     }
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -160,14 +193,24 @@ pub async fn repo_names() -> Result<Vec<String>, GhError> {
         end_cursor: Option<String>,
     }
 
-    let mut names = Vec::new();
+    let mut repos = Vec::new();
     let mut cursor: Option<String> = None;
     loop {
-        let data: Data = graphql(REPO_NAMES, json!({ "cursor": cursor })).await?;
+        let data: Data = graphql(REPOS, json!({ "cursor": cursor })).await?;
         let page = data.viewer.repositories;
-        names.extend(page.nodes.into_iter().map(|r| r.name_with_owner));
+        repos.extend(page.nodes.into_iter().map(|n| {
+            let meta = meta::parse(n.metadata.and_then(|b| b.text).as_deref()).ok();
+            Repo {
+                name_with_owner: n.name_with_owner,
+                description: n.description,
+                updated_at: n.updated_at,
+                is_private: n.is_private,
+                initialized: meta.is_some(),
+                cover: meta.and_then(|m| m.images.cover),
+            }
+        }));
         if !page.page_info.has_next_page {
-            return Ok(names);
+            return Ok(repos);
         }
         cursor = page.page_info.end_cursor;
     }

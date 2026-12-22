@@ -2,12 +2,14 @@
 
 #[tokio::main]
 async fn main() {
-    match pop_core::gh::repo_names().await {
-        Ok(names) => {
-            for name in &names {
-                println!("{name}");
+    match pop_core::gh::repos().await {
+        Ok(repos) => {
+            for r in &repos {
+                let mark = if r.initialized { "init" } else { "    " };
+                println!("{mark}  {}", r.name_with_owner);
             }
-            eprintln!("{} repos", names.len());
+            let init = repos.iter().filter(|r| r.initialized).count();
+            eprintln!("{} repos, {init} initialized", repos.len());
         }
         Err(e) => {
             eprintln!("{e}");
