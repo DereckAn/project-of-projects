@@ -64,13 +64,18 @@ export default function Catalog() {
     <main className="mx-auto max-w-6xl p-8 font-sans">
       <div className="mb-6 flex items-center justify-between">
         <h1 className="text-2xl font-semibold">project-of-projects</h1>
-        <button
-          onClick={refresh}
-          disabled={refreshing}
-          className="rounded border border-gray-300 px-3 py-1 text-sm text-gray-700 hover:bg-gray-100 disabled:opacity-40"
-        >
-          {refreshing ? 'Refreshing…' : 'Refresh'}
-        </button>
+        <div className="flex items-center gap-3">
+          <a href="/ideas" className="text-sm text-gray-700 hover:underline">
+            Ideas
+          </a>
+          <button
+            onClick={refresh}
+            disabled={refreshing}
+            className="rounded border border-gray-300 px-3 py-1 text-sm text-gray-700 hover:bg-gray-100 disabled:opacity-40"
+          >
+            {refreshing ? 'Refreshing…' : 'Refresh'}
+          </button>
+        </div>
       </div>
       {(repos.isPending || projects.isPending) && <p className="text-gray-500">Loading repos…</p>}
       {error && <p className="whitespace-pre-wrap text-red-600">{error.message}</p>}
