@@ -216,6 +216,37 @@ pub async fn repos() -> Result<Vec<Repo>, GhError> {
     }
 }
 
+const REPO_METADATA: &str = r#"
+query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    metadata: object(expression: "HEAD:.project-metadata.mdx") { ... on Blob { text } }
+  }
+}"#;
+
+/// Fetches and parses one repo's `.project-metadata.mdx`. The outer error is GitHub
+/// failing (or the repo not existing); the inner one is the file missing or invalid.
+pub async fn metadata(repo: &str) -> Result<Result<meta::Metadata, meta::MetaError>, GhError> {
+    #[derive(Deserialize)]
+    struct Data {
+        repository: Repository,
+    }
+    #[derive(Deserialize)]
+    struct Repository {
+        metadata: Option<Blob>,
+    }
+    #[derive(Deserialize)]
+    struct Blob {
+        text: Option<String>,
+    }
+
+    let (owner, name) = repo
+        .split_once('/')
+        .ok_or_else(|| GhError::Other(format!("`{repo}` is not owner/name")))?;
+    let data: Data = graphql(REPO_METADATA, json!({ "owner": owner, "name": name })).await?;
+    let text = data.repository.metadata.and_then(|b| b.text);
+    Ok(meta::parse(text.as_deref()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

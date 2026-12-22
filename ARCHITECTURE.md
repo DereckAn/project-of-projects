@@ -187,6 +187,7 @@ Suggested order: M0 → M1 → M2 → M3 → M6 → M5 → M4. M4 touches anothe
 
 | Date | Decision | Why | Issue |
 |---|---|---|---|
+| 2026-12-21 | `chrono` (clock only) for the `added` date in `projects.toml` | Local date; hand-rolled UTC math gave tomorrow's date in the evening | #13 |
 | 2026-12-14 | Binaries and mod `.jar` files are published as GitHub Releases, not GitHub Packages; the dashboard reads Packages but doesn't publish to them | Releases give public, no-login downloads; Packages are for package managers and are built by each repo's CI | #29 |
 | 2026-12-14 | Ship as a container image (Docker or Podman), prebuilt on GHCR for amd64 and arm64 | Same one-command start on Windows, Linux and both Macs without installing Rust or Node; token passed with `GH_TOKEN` because the host keychain can't be mounted | — |
 | 2026-12-14 | Run locally only; AWS Amplify hosting considered and deferred | Hosting would need a GitHub token, auth, external storage for the selection and a Lambda for the Rust API; not worth it yet | — |
