@@ -3,6 +3,7 @@ import { CircleDot, ExternalLink, GitPullRequest, Lightbulb, Lock, RefreshCw, Ta
 import { useState } from 'react'
 
 import { AppShell, Notice, ProjectChip, StatCard } from '@/components/app-shell'
+import { PeopleAvatars, PersonAvatar } from '@/components/person-avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -55,6 +56,7 @@ type Commit = {
   deletions: number
   url: string
   author: string | null
+  authorAvatar: string | null
 }
 
 type Issue = {
@@ -63,6 +65,8 @@ type Issue = {
   url: string
   updatedAt: string
   author: string | null
+  authorAvatar: string | null
+  assignees: { login: string; avatarUrl: string }[]
   labels: { name: string; color: string }[]
 }
 
@@ -75,6 +79,7 @@ type PullRequest = {
   reviewDecision: string | null
   checks: string | null
   author: string | null
+  authorAvatar: string | null
 }
 
 type Release = {
@@ -245,7 +250,9 @@ function Commits({ a }: { a: Activity }) {
             {c.headline}
           </a>
           <Meta>
-            <code className="font-mono">{c.oid.slice(0, 7)}</code> · {c.author ?? 'unknown'} · {date(c.committedDate)}
+            <code className="font-mono">{c.oid.slice(0, 7)}</code>
+            <PersonAvatar login={c.author} avatarUrl={c.authorAvatar} className="mx-0.5 inline-flex align-middle" />
+            {c.author ?? 'unknown'} · {date(c.committedDate)}
           </Meta>
           <Stat add={c.additions} del={c.deletions} />
         </Row>
@@ -313,8 +320,10 @@ function IssueList({
             ))}
           </span>
           <Meta>
+            <PersonAvatar login={i.author} avatarUrl={i.authorAvatar} className="mr-1 inline-flex align-middle" />
             {i.author ?? 'unknown'} · updated {date(i.updatedAt)}
           </Meta>
+          <PeopleAvatars people={i.assignees} />
         </Row>
       ))}
     </List>
@@ -354,6 +363,7 @@ function PullRequests({ a }: { a: Activity }) {
             )}
           </span>
           <Meta>
+            <PersonAvatar login={p.author} avatarUrl={p.authorAvatar} className="mr-1 inline-flex align-middle" />
             {p.author ?? 'unknown'} · updated {date(p.updatedAt)}
           </Meta>
         </Row>

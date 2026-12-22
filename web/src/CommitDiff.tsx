@@ -5,6 +5,7 @@ import { AppShell, Notice } from '@/components/app-shell'
 import { Badge } from '@/components/ui/badge'
 import { buttonVariants } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { PersonAvatar } from '@/components/person-avatar'
 import { Skeleton } from '@/components/ui/skeleton'
 
 import { repoName } from '@/lib/project'
@@ -16,6 +17,7 @@ type CommitDiff = {
   sha: string
   message: string
   author: string | null
+  authorAvatar: string | null
   date: string | null
   url: string
   additions: number
@@ -87,7 +89,12 @@ function Diff({ diff }: { diff: CommitDiff }) {
         )}
         <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
           <code className="font-mono">{diff.sha.slice(0, 7)}</code>
-          {diff.author && <span>{diff.author}</span>}
+          {diff.author && (
+            <span className="inline-flex items-center gap-1.5">
+              <PersonAvatar login={diff.author} avatarUrl={diff.authorAvatar} />
+              {diff.author}
+            </span>
+          )}
           {diff.date && <span>{new Date(diff.date).toLocaleString()}</span>}
           <span>
             {diff.files.length} files <Stat add={diff.additions} del={diff.deletions} />

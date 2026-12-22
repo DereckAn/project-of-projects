@@ -25,7 +25,7 @@ query($owner: String!, $name: String!) {
               additions
               deletions
               url
-              author { name user { login } }
+              author { name avatarUrl user { login avatarUrl } }
             }
           }
         }
@@ -39,7 +39,8 @@ query($owner: String!, $name: String!) {
         url
         createdAt
         updatedAt
-        author { login }
+        author { login avatarUrl }
+        assignees(first: 5) { nodes { login avatarUrl } }
         labels(first: 10) { nodes { name color } }
       }
     }
@@ -51,7 +52,8 @@ query($owner: String!, $name: String!) {
         url
         createdAt
         updatedAt
-        author { login }
+        author { login avatarUrl }
+        assignees(first: 5) { nodes { login avatarUrl } }
         labels(first: 10) { nodes { name color } }
       }
     }
@@ -65,7 +67,7 @@ query($owner: String!, $name: String!) {
         updatedAt
         isDraft
         reviewDecision
-        author { login }
+        author { login avatarUrl }
         commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
       }
     }
@@ -129,6 +131,7 @@ pub struct Commit {
     pub url: String,
     /// GitHub login when the commit email maps to an account, else the git author name.
     pub author: Option<String>,
+    pub author_avatar: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -140,6 +143,8 @@ pub struct Issue {
     pub created_at: String,
     pub updated_at: String,
     pub author: Option<String>,
+    pub author_avatar: Option<String>,
+    pub assignees: Vec<Person>,
     pub labels: Vec<Label>,
 }
 
@@ -164,6 +169,15 @@ pub struct PullRequest {
     /// Checks on the head commit: SUCCESS, FAILURE, PENDING, ERROR, EXPECTED, or None.
     pub checks: Option<String>,
     pub author: Option<String>,
+    pub author_avatar: Option<String>,
+}
+
+/// A GitHub user shown with their avatar.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Person {
+    pub login: String,
+    pub avatar_url: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -195,6 +209,7 @@ pub struct CommitDiff {
     /// Full commit message.
     pub message: String,
     pub author: Option<String>,
+    pub author_avatar: Option<String>,
     pub date: Option<String>,
     pub url: String,
     pub additions: u32,
@@ -241,6 +256,7 @@ pub async fn commit_diff(repo: &str, sha: &str) -> Result<CommitDiff, GhError> {
     #[derive(Deserialize)]
     struct RawUser {
         login: String,
+        avatar_url: String,
     }
     #[derive(Deserialize)]
     struct RawStats {
@@ -260,6 +276,7 @@ pub async fn commit_diff(repo: &str, sha: &str) -> Result<CommitDiff, GhError> {
     Ok(CommitDiff {
         sha: raw.sha,
         message: raw.commit.message,
+        author_avatar: raw.author.as_ref().map(|u| u.avatar_url.clone()),
         author: raw.author.map(|u| u.login).or(git_name),
         date,
         url: raw.html_url,
@@ -354,15 +371,16 @@ mod raw {
     }
 
     #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
     pub struct GitActor {
         pub name: Option<String>,
+        /// Gravatar-style image for commits not linked to an account.
+        pub avatar_url: Option<String>,
         pub user: Option<Login>,
     }
 
-    #[derive(Deserialize)]
-    pub struct Login {
-        pub login: String,
-    }
+    /// `{ login avatarUrl }`.
+    pub type Login = super::Person;
 
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -373,6 +391,7 @@ mod raw {
         pub created_at: String,
         pub updated_at: String,
         pub author: Option<Login>,
+        pub assignees: Nodes<Login>,
         pub labels: Nodes<Label>,
     }
 
@@ -459,7 +478,9 @@ impl From<raw::Issue> for Issue {
             url: i.url,
             created_at: i.created_at,
             updated_at: i.updated_at,
+            author_avatar: i.author.as_ref().map(|a| a.avatar_url.clone()),
             author: i.author.map(|a| a.login),
+            assignees: i.assignees.nodes,
             labels: i.labels.nodes,
         }
     }
@@ -494,6 +515,12 @@ impl From<raw::Repository> for Activity {
                     additions: c.additions,
                     deletions: c.deletions,
                     url: c.url,
+                    author_avatar: c.author.as_ref().and_then(|a| {
+                        a.user
+                            .as_ref()
+                            .map(|u| u.avatar_url.clone())
+                            .or(a.avatar_url.clone())
+                    }),
                     author: c.author.and_then(|a| a.user.map(|u| u.login).or(a.name)),
                 })
                 .collect(),
@@ -521,6 +548,7 @@ impl From<raw::Repository> for Activity {
                         .next()
                         .and_then(|c| c.commit.status_check_rollup)
                         .map(|r| r.state),
+                    author_avatar: p.author.as_ref().map(|a| a.avatar_url.clone()),
                     author: p.author.map(|a| a.login),
                 })
                 .collect(),
@@ -546,11 +574,13 @@ mod tests {
             "defaultBranchRef": { "name": "main", "target": { "history": { "nodes": [
                 { "oid": "abc", "messageHeadline": "fix", "committedDate": "2026-12-18T09:47:23Z",
                   "additions": 3, "deletions": 1, "url": "u",
-                  "author": { "name": "Git Name", "user": null } }
+                  "author": { "name": "Git Name", "avatarUrl": "https://g/x", "user": null } }
             ] } } },
             "issues": { "totalCount": 7, "nodes": [
                 { "number": 1, "title": "bug", "url": "u", "createdAt": "c", "updatedAt": "u",
-                  "author": { "login": "me" }, "labels": { "nodes": [{ "name": "idea", "color": "fff" }] } }
+                  "author": { "login": "me", "avatarUrl": "https://a/me" },
+                  "assignees": { "nodes": [{ "login": "you", "avatarUrl": "https://a/you" }] },
+                  "labels": { "nodes": [{ "name": "idea", "color": "fff" }] } }
             ] },
             "ideas": { "totalCount": 0, "nodes": [] },
             "pullRequests": { "totalCount": 1, "nodes": [
@@ -571,6 +601,9 @@ mod tests {
         let a = Activity::from(raw);
         assert_eq!(a.default_branch.as_deref(), Some("main"));
         assert_eq!(a.commits[0].author.as_deref(), Some("Git Name"));
+        assert_eq!(a.commits[0].author_avatar.as_deref(), Some("https://g/x"));
+        assert_eq!(a.issues[0].author_avatar.as_deref(), Some("https://a/me"));
+        assert_eq!(a.issues[0].assignees[0].login, "you");
         assert_eq!(a.open_issue_count, 7);
         assert_eq!(a.issues[0].labels[0].name, "idea");
         assert_eq!(a.pull_requests[0].checks.as_deref(), Some("SUCCESS"));
