@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
@@ -54,6 +54,7 @@ async fn main() {
             "/api/projects/{owner}/{repo}/commits/{sha}",
             get(commit_diff),
         )
+        .route("/api/img/{owner}/{repo}/{*path}", get(image))
         .with_state(state)
         .fallback_service(web);
 
@@ -161,6 +162,56 @@ async fn commit_diff(
     ))
 }
 
+/// Image bytes from a repo's `proj-images/`, so the browser can show covers of private repos.
+async fn image(Path((owner, repo, path)): Path<(String, String, String)>) -> Response {
+    let Some(content_type) = image_type(&path) else {
+        return ApiError(
+            StatusCode::BAD_REQUEST,
+            "only image files under proj-images/ are served".into(),
+        )
+        .into_response();
+    };
+    match gh::raw_file(&format!("{owner}/{repo}"), &path).await {
+        Ok(bytes) => (
+            [
+                (header::CONTENT_TYPE, content_type),
+                (header::CACHE_CONTROL, "private, max-age=300"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                // An SVG opened directly must not run scripts on this origin.
+                (
+                    header::CONTENT_SECURITY_POLICY,
+                    "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+                ),
+            ],
+            bytes,
+        )
+            .into_response(),
+        Err(e) => ApiError::from(e).into_response(),
+    }
+}
+
+/// The Content-Type for an allowed image path, or None if the path isn't one.
+fn image_type(path: &str) -> Option<&'static str> {
+    let segments: Vec<&str> = path.split('/').collect();
+    if segments.first() != Some(&"proj-images")
+        || segments
+            .iter()
+            .any(|s| s.is_empty() || *s == "." || *s == "..")
+    {
+        return None;
+    }
+    let ext = path.rsplit_once('.')?.1.to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "avif" => "image/avif",
+        "svg" => "image/svg+xml",
+        _ => return None,
+    })
+}
+
 fn repo_name(repo: &str) -> &str {
     repo.rsplit('/').next().unwrap_or(repo)
 }
@@ -194,5 +245,24 @@ impl From<StoreError> for ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         (self.0, self.1).into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::image_type;
+
+    #[test]
+    fn only_images_under_proj_images() {
+        assert_eq!(image_type("proj-images/cover.webp"), Some("image/webp"));
+        assert_eq!(
+            image_type("proj-images/progress/2026-12-01-a.PNG"),
+            Some("image/png")
+        );
+        assert_eq!(image_type("src/main.rs"), None);
+        assert_eq!(image_type("proj-images/../.env"), None);
+        assert_eq!(image_type("proj-images//cover.png"), None);
+        assert_eq!(image_type("proj-images/notes.txt"), None);
+        assert_eq!(image_type("proj-images/cover"), None);
     }
 }

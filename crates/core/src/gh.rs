@@ -153,18 +153,43 @@ fn parse_rest<T: DeserializeOwned>(
     stderr: &str,
 ) -> Result<T, GhError> {
     if !success {
-        let lower = stderr.to_lowercase();
-        if lower.contains("gh auth login") || lower.contains("bad credentials") {
-            return Err(GhError::NotLoggedIn);
-        }
-        // GitHub answers 404 for unknown repos and 422 for unknown commit SHAs.
-        let msg = stderr.trim().trim_start_matches("gh: ").to_string();
-        if stderr.contains("(HTTP 404)") || stderr.contains("(HTTP 422)") {
-            return Err(GhError::NotFound(msg));
-        }
-        return Err(GhError::Other(msg));
+        return Err(rest_error(stderr));
     }
     serde_json::from_slice(stdout).map_err(|e| GhError::Other(format!("unexpected response: {e}")))
+}
+
+/// The error for a failed REST call, from what `gh` printed.
+fn rest_error(stderr: &str) -> GhError {
+    let lower = stderr.to_lowercase();
+    if lower.contains("gh auth login") || lower.contains("bad credentials") {
+        return GhError::NotLoggedIn;
+    }
+    // GitHub answers 404 for unknown repos and files, 422 for unknown commit SHAs.
+    let msg = stderr.trim().trim_start_matches("gh: ").to_string();
+    if stderr.contains("(HTTP 404)") || stderr.contains("(HTTP 422)") {
+        return GhError::NotFound(msg);
+    }
+    GhError::Other(msg)
+}
+
+/// The bytes of `path` on the default branch of `repo` (`owner/name`). Works for private
+/// repos because it goes through the user's `gh` login. Not cached here: the server sets
+/// HTTP cache headers instead.
+pub async fn raw_file(repo: &str, path: &str) -> Result<Vec<u8>, GhError> {
+    let out = run(
+        &[
+            "api",
+            &format!("repos/{repo}/contents/{path}"),
+            "-H",
+            "Accept: application/vnd.github.raw",
+        ],
+        b"",
+    )
+    .await?;
+    if !out.status.success() {
+        return Err(rest_error(&String::from_utf8_lossy(&out.stderr)));
+    }
+    Ok(out.stdout)
 }
 
 /// Spawns `gh` with `args`, writes `stdin` to it and waits for it to finish.
