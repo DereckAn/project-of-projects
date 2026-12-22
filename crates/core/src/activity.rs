@@ -43,6 +43,18 @@ query($owner: String!, $name: String!) {
         labels(first: 10) { nodes { name color } }
       }
     }
+    ideas: issues(labels: ["idea"], states: OPEN, first: 50, orderBy: {field: CREATED_AT, direction: DESC}) {
+      totalCount
+      nodes {
+        number
+        title
+        url
+        createdAt
+        updatedAt
+        author { login }
+        labels(first: 10) { nodes { name color } }
+      }
+    }
     pullRequests(states: OPEN, first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) {
       totalCount
       nodes {
@@ -81,8 +93,12 @@ pub struct Activity {
     pub metadata_error: Option<String>,
     /// Last 20 commits on the default branch, newest first.
     pub commits: Vec<Commit>,
+    /// All open issues, ideas included.
     pub open_issue_count: u32,
     pub issues: Vec<Issue>,
+    /// Open issues labeled `idea`, newest first.
+    pub open_idea_count: u32,
+    pub ideas: Vec<Issue>,
     pub open_pull_request_count: u32,
     pub pull_requests: Vec<PullRequest>,
     pub release_count: u32,
@@ -285,6 +301,7 @@ mod raw {
         pub is_private: bool,
         pub default_branch_ref: Option<BranchRef>,
         pub issues: Counted<Issue>,
+        pub ideas: Counted<Issue>,
         pub pull_requests: Counted<PullRequest>,
         pub releases: Counted<Release>,
         pub metadata: Option<Blob>,
@@ -434,6 +451,20 @@ fn progress_images(names: impl Iterator<Item = String>) -> Vec<ProgressImage> {
     out
 }
 
+impl From<raw::Issue> for Issue {
+    fn from(i: raw::Issue) -> Self {
+        Issue {
+            number: i.number,
+            title: i.title,
+            url: i.url,
+            created_at: i.created_at,
+            updated_at: i.updated_at,
+            author: i.author.map(|a| a.login),
+            labels: i.labels.nodes,
+        }
+    }
+}
+
 impl From<raw::Repository> for Activity {
     fn from(r: raw::Repository) -> Self {
         let (metadata, metadata_error) =
@@ -467,20 +498,9 @@ impl From<raw::Repository> for Activity {
                 })
                 .collect(),
             open_issue_count: r.issues.total_count,
-            issues: r
-                .issues
-                .nodes
-                .into_iter()
-                .map(|i| Issue {
-                    number: i.number,
-                    title: i.title,
-                    url: i.url,
-                    created_at: i.created_at,
-                    updated_at: i.updated_at,
-                    author: i.author.map(|a| a.login),
-                    labels: i.labels.nodes,
-                })
-                .collect(),
+            issues: r.issues.nodes.into_iter().map(Issue::from).collect(),
+            open_idea_count: r.ideas.total_count,
+            ideas: r.ideas.nodes.into_iter().map(Issue::from).collect(),
             open_pull_request_count: r.pull_requests.total_count,
             pull_requests: r
                 .pull_requests
@@ -532,6 +552,7 @@ mod tests {
                 { "number": 1, "title": "bug", "url": "u", "createdAt": "c", "updatedAt": "u",
                   "author": { "login": "me" }, "labels": { "nodes": [{ "name": "idea", "color": "fff" }] } }
             ] },
+            "ideas": { "totalCount": 0, "nodes": [] },
             "pullRequests": { "totalCount": 1, "nodes": [
                 { "number": 2, "title": "pr", "url": "u", "createdAt": "c", "updatedAt": "u",
                   "isDraft": false, "reviewDecision": null, "author": null,

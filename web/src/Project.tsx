@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { getJson } from './api'
+import { IdeaForm } from './Ideas'
 
 // Matches activity::Activity in crates/core.
 type Activity = {
@@ -15,6 +16,8 @@ type Activity = {
   commits: Commit[]
   openIssueCount: number
   issues: Issue[]
+  openIdeaCount: number
+  ideas: Issue[]
   openPullRequestCount: number
   pullRequests: PullRequest[]
   releaseCount: number
@@ -73,7 +76,7 @@ type Release = {
   isDraft: boolean
 }
 
-type Tab = 'commits' | 'issues' | 'prs' | 'releases' | 'images'
+type Tab = 'commits' | 'ideas' | 'issues' | 'prs' | 'releases' | 'images'
 
 const date = (iso: string) => new Date(iso).toLocaleDateString()
 
@@ -125,7 +128,8 @@ function Body({ a, tab, setTab }: { a: Activity; tab: Tab; setTab: (t: Tab) => v
   const m = a.metadata
   const tabs: [Tab, string, number][] = [
     ['commits', 'Commits', a.commits.length],
-    ['issues', 'Issues', a.openIssueCount],
+    ['ideas', 'Ideas', a.openIdeaCount],
+    ['issues', 'Issues', a.openIssueCount - a.openIdeaCount],
     ['prs', 'Pull requests', a.openPullRequestCount],
     ['releases', 'Releases', a.releaseCount],
     ['images', 'Images', a.images.length + a.progress.length],
@@ -183,6 +187,7 @@ function Body({ a, tab, setTab }: { a: Activity; tab: Tab; setTab: (t: Tab) => v
       </div>
 
       {tab === 'commits' && <Commits a={a} />}
+      {tab === 'ideas' && <Ideas a={a} />}
       {tab === 'issues' && <Issues a={a} />}
       {tab === 'prs' && <PullRequests a={a} />}
       {tab === 'releases' && <Releases a={a} />}
@@ -213,11 +218,55 @@ function Commits({ a }: { a: Activity }) {
   )
 }
 
-function Issues({ a }: { a: Activity }) {
-  if (a.issues.length === 0) return <Empty>No open issues.</Empty>
+function Ideas({ a }: { a: Activity }) {
   return (
-    <List more={`${a.url}/issues`} moreLabel="All issues on GitHub" shown={a.issues.length} total={a.openIssueCount}>
-      {a.issues.map((i) => (
+    <>
+      <IdeaForm repo={a.nameWithOwner} />
+      {a.ideas.length === 0 ? (
+        <Empty>No ideas yet.</Empty>
+      ) : (
+        <IssueList
+          a={a}
+          items={a.ideas}
+          total={a.openIdeaCount}
+          more={`${a.url}/issues?q=is%3Aissue+is%3Aopen+label%3Aidea`}
+          moreLabel="All ideas on GitHub"
+        />
+      )}
+    </>
+  )
+}
+
+/// Open issues other than ideas (those have their own tab).
+function Issues({ a }: { a: Activity }) {
+  const issues = a.issues.filter((i) => !i.labels.some((l) => l.name === 'idea'))
+  if (issues.length === 0) return <Empty>No open issues.</Empty>
+  return (
+    <IssueList
+      a={a}
+      items={issues}
+      total={a.openIssueCount - a.openIdeaCount}
+      more={`${a.url}/issues`}
+      moreLabel="All issues on GitHub"
+    />
+  )
+}
+
+function IssueList({
+  items,
+  total,
+  more,
+  moreLabel,
+}: {
+  a: Activity
+  items: Issue[]
+  total: number
+  more: string
+  moreLabel: string
+}) {
+  return (
+    <List more={more} moreLabel={moreLabel} shown={items.length} total={total}>
+      {items.map((i) => (
         <Row key={i.number}>
           <span className="flex flex-1 flex-wrap items-center gap-1.5">
             <External href={i.url}>
