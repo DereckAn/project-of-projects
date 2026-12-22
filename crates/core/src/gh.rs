@@ -159,14 +159,16 @@ fn parse_rest<T: DeserializeOwned>(
 }
 
 /// The error for a failed REST call, from what `gh` printed.
-fn rest_error(stderr: &str) -> GhError {
+pub(crate) fn rest_error(stderr: &str) -> GhError {
     let lower = stderr.to_lowercase();
     if lower.contains("gh auth login") || lower.contains("bad credentials") {
         return GhError::NotLoggedIn;
     }
     // GitHub answers 404 for unknown repos and files, 422 for unknown commit SHAs.
     let msg = stderr.trim().trim_start_matches("gh: ").to_string();
-    if stderr.contains("(HTTP 404)") || stderr.contains("(HTTP 422)") {
+    // `gh api` prints "(HTTP 404)"; other gh commands print "HTTP 404: Not Found".
+    let not_found = ["(HTTP 404)", "(HTTP 422)", "HTTP 404:", "HTTP 422:"];
+    if not_found.iter().any(|m| stderr.contains(m)) {
         return GhError::NotFound(msg);
     }
     GhError::Other(msg)
@@ -193,7 +195,7 @@ pub async fn raw_file(repo: &str, path: &str) -> Result<Vec<u8>, GhError> {
 }
 
 /// Spawns `gh` with `args`, writes `stdin` to it and waits for it to finish.
-async fn run(args: &[&str], stdin: &[u8]) -> Result<std::process::Output, GhError> {
+pub(crate) async fn run(args: &[&str], stdin: &[u8]) -> Result<std::process::Output, GhError> {
     let mut child = Command::new("gh")
         .args(args)
         .stdin(Stdio::piped())
@@ -409,6 +411,8 @@ mod tests {
     fn rest_errors() {
         let e = parse_rest::<Value>(false, b"", "gh: No commit found for SHA: nope (HTTP 422)");
         assert!(matches!(e, Err(GhError::NotFound(m)) if m.starts_with("No commit")));
+        let e = rest_error("HTTP 404: Not Found (https://api.github.com/repos/me/x/labels)");
+        assert!(matches!(e, GhError::NotFound(_)));
         let v: Value = parse_rest(true, br#"{"sha":"abc"}"#, "").unwrap();
         assert_eq!(v["sha"], "abc");
     }

@@ -10,6 +10,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use pop_core::activity::{self, Activity, CommitDiff};
 use pop_core::gh::{self, GhError};
+use pop_core::ideas::{self, Idea};
 use pop_core::store::{self, StoreError};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -55,6 +56,11 @@ async fn main() {
             get(commit_diff),
         )
         .route("/api/img/{owner}/{repo}/{*path}", get(image))
+        .route("/api/ideas", get(list_ideas))
+        .route(
+            "/api/projects/{owner}/{repo}/ideas",
+            axum::routing::post(create_idea),
+        )
         .with_state(state)
         .fallback_service(web);
 
@@ -201,6 +207,42 @@ fn image_type(path: &str) -> Option<&'static str> {
         return None;
     }
     activity::image_mime(path)
+}
+
+/// Open ideas across the selected projects.
+async fn list_ideas(
+    State(s): State<Shared>,
+    Query(r): Query<Refresh>,
+) -> Result<Json<Vec<Idea>>, ApiError> {
+    r.apply();
+    let repos: Vec<String> = store::load(&s.store)?.into_iter().map(|p| p.repo).collect();
+    Ok(Json(ideas::list(&repos).await?))
+}
+
+#[derive(Deserialize)]
+struct IdeaBody {
+    title: String,
+    #[serde(default)]
+    body: String,
+}
+
+/// Opens an `idea` issue; 201 with its number and URL.
+async fn create_idea(
+    Path((owner, repo)): Path<(String, String)>,
+    Json(idea): Json<IdeaBody>,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let title = idea.title.trim();
+    if title.is_empty() {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "title is required".into(),
+        ));
+    }
+    let (number, url) = ideas::create(&format!("{owner}/{repo}"), title, idea.body.trim()).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "number": number, "url": url })),
+    ))
 }
 
 fn repo_name(repo: &str) -> &str {
