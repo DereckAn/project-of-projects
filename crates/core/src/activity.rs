@@ -156,6 +156,88 @@ pub async fn activity(repo: &str) -> Result<Activity, GhError> {
     Ok(data.repository.into())
 }
 
+/// One commit's changes, from `GET /repos/{owner}/{repo}/commits/{sha}`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitDiff {
+    pub sha: String,
+    /// Full commit message.
+    pub message: String,
+    pub author: Option<String>,
+    pub date: Option<String>,
+    pub url: String,
+    pub additions: u32,
+    pub deletions: u32,
+    pub files: Vec<FileDiff>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all(serialize = "camelCase"))]
+pub struct FileDiff {
+    pub filename: String,
+    /// Set when the file was renamed.
+    pub previous_filename: Option<String>,
+    /// added, removed, modified, renamed, copied, changed or unchanged.
+    pub status: String,
+    pub additions: u32,
+    pub deletions: u32,
+    /// Unified diff hunks; GitHub leaves it out for binary or very large files.
+    pub patch: Option<String>,
+}
+
+/// Fetches one commit's diff. GitHub lists at most 300 files per commit here.
+pub async fn commit_diff(repo: &str, sha: &str) -> Result<CommitDiff, GhError> {
+    #[derive(Deserialize)]
+    struct Raw {
+        sha: String,
+        html_url: String,
+        commit: RawCommit,
+        author: Option<RawUser>,
+        stats: RawStats,
+        #[serde(default)]
+        files: Vec<FileDiff>,
+    }
+    #[derive(Deserialize)]
+    struct RawCommit {
+        message: String,
+        author: Option<RawGitAuthor>,
+    }
+    #[derive(Deserialize)]
+    struct RawGitAuthor {
+        name: Option<String>,
+        date: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct RawUser {
+        login: String,
+    }
+    #[derive(Deserialize)]
+    struct RawStats {
+        additions: u32,
+        deletions: u32,
+    }
+
+    if repo.split('/').count() != 2 || sha.is_empty() || !sha.chars().all(|c| c.is_ascii_hexdigit())
+    {
+        return Err(GhError::NotFound(format!("{repo}@{sha}")));
+    }
+    let raw: Raw = gh::rest(&format!("repos/{repo}/commits/{sha}")).await?;
+    let (git_name, date) = match raw.commit.author {
+        Some(a) => (a.name, a.date),
+        None => (None, None),
+    };
+    Ok(CommitDiff {
+        sha: raw.sha,
+        message: raw.commit.message,
+        author: raw.author.map(|u| u.login).or(git_name),
+        date,
+        url: raw.html_url,
+        additions: raw.stats.additions,
+        deletions: raw.stats.deletions,
+        files: raw.files,
+    })
+}
+
 /// The query's response shape, converted into the flatter public types above.
 mod raw {
     use serde::Deserialize;

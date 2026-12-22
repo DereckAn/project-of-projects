@@ -8,7 +8,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use pop_core::activity::{self, Activity};
+use pop_core::activity::{self, Activity, CommitDiff};
 use pop_core::gh::{self, GhError};
 use pop_core::store::{self, StoreError};
 use serde::Deserialize;
@@ -49,6 +49,10 @@ async fn main() {
         .route(
             "/api/projects/{owner}/{repo}",
             get(project_activity).delete(unselect_project),
+        )
+        .route(
+            "/api/projects/{owner}/{repo}/commits/{sha}",
+            get(commit_diff),
         )
         .with_state(state)
         .fallback_service(web);
@@ -149,6 +153,14 @@ async fn project_activity(
     Ok(Json(activity::activity(&format!("{owner}/{repo}")).await?))
 }
 
+async fn commit_diff(
+    Path((owner, repo, sha)): Path<(String, String, String)>,
+) -> Result<Json<CommitDiff>, ApiError> {
+    Ok(Json(
+        activity::commit_diff(&format!("{owner}/{repo}"), &sha).await?,
+    ))
+}
+
 fn repo_name(repo: &str) -> &str {
     repo.rsplit('/').next().unwrap_or(repo)
 }
@@ -157,8 +169,13 @@ struct ApiError(StatusCode, String);
 
 impl From<GhError> for ApiError {
     fn from(e: GhError) -> Self {
-        let not_found = matches!(&e, GhError::GraphQl(msgs)
-            if msgs.iter().any(|m| m.starts_with("Could not resolve to a Repository")));
+        let not_found = match &e {
+            GhError::NotFound(_) => true,
+            GhError::GraphQl(msgs) => msgs
+                .iter()
+                .any(|m| m.starts_with("Could not resolve to a Repository")),
+            _ => false,
+        };
         let status = if not_found {
             StatusCode::NOT_FOUND
         } else {
