@@ -23,6 +23,8 @@ pub enum GhError {
     NotLoggedIn,
     /// GitHub answered with GraphQL errors.
     GraphQl(Vec<String>),
+    /// A REST call got 404 / 422: the repo, commit or file doesn't exist.
+    NotFound(String),
     /// Anything else: `gh` failed, or its output was not what we expected.
     Other(String),
 }
@@ -41,6 +43,7 @@ impl fmt::Display for GhError {
                 "`gh` is not logged in. Run `gh auth login` (in the container: set GH_TOKEN=$(gh auth token))"
             ),
             Self::GraphQl(msgs) => write!(f, "GitHub GraphQL error: {}", msgs.join("; ")),
+            Self::NotFound(msg) => write!(f, "not found on GitHub: {msg}"),
             Self::Other(msg) => write!(f, "gh failed: {msg}"),
         }
     }
@@ -114,9 +117,60 @@ pub async fn graphql_fresh<T: DeserializeOwned>(query: &str, vars: Value) -> Res
     // The whole request goes in on stdin, so variables keep their JSON types
     // and nothing needs shell quoting.
     let body = json!({ "query": query, "variables": vars }).to_string();
+    let out = run(&["api", "graphql", "--input", "-"], body.as_bytes()).await?;
+    parse_response(
+        out.status.success(),
+        &out.stdout,
+        &String::from_utf8_lossy(&out.stderr),
+    )
+}
 
+/// Runs `gh api <path>` (REST, GET) and parses the JSON body as `T`, through the same
+/// cache as [`graphql`].
+pub async fn rest<T: DeserializeOwned>(path: &str) -> Result<T, GhError> {
+    let key = format!("rest {path}");
+    let cached = CACHE.lock().unwrap().get(&key, Instant::now());
+    let body = match cached {
+        Some(body) => body,
+        None => {
+            let out = run(&["api", path], b"").await?;
+            let body: Value = parse_rest(
+                out.status.success(),
+                &out.stdout,
+                &String::from_utf8_lossy(&out.stderr),
+            )?;
+            CACHE.lock().unwrap().put(key, body.clone(), Instant::now());
+            body
+        }
+    };
+    serde_json::from_value(body).map_err(|e| GhError::Other(format!("unexpected data: {e}")))
+}
+
+/// Turns a REST call's output into `T` or a `GhError`.
+fn parse_rest<T: DeserializeOwned>(
+    success: bool,
+    stdout: &[u8],
+    stderr: &str,
+) -> Result<T, GhError> {
+    if !success {
+        let lower = stderr.to_lowercase();
+        if lower.contains("gh auth login") || lower.contains("bad credentials") {
+            return Err(GhError::NotLoggedIn);
+        }
+        // GitHub answers 404 for unknown repos and 422 for unknown commit SHAs.
+        let msg = stderr.trim().trim_start_matches("gh: ").to_string();
+        if stderr.contains("(HTTP 404)") || stderr.contains("(HTTP 422)") {
+            return Err(GhError::NotFound(msg));
+        }
+        return Err(GhError::Other(msg));
+    }
+    serde_json::from_slice(stdout).map_err(|e| GhError::Other(format!("unexpected response: {e}")))
+}
+
+/// Spawns `gh` with `args`, writes `stdin` to it and waits for it to finish.
+async fn run(args: &[&str], stdin: &[u8]) -> Result<std::process::Output, GhError> {
     let mut child = Command::new("gh")
-        .args(["api", "graphql", "--input", "-"])
+        .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -126,23 +180,16 @@ pub async fn graphql_fresh<T: DeserializeOwned>(query: &str, vars: Value) -> Res
             _ => GhError::Other(e.to_string()),
         })?;
 
-    let mut stdin = child.stdin.take().expect("stdin is piped");
-    stdin
-        .write_all(body.as_bytes())
+    let mut pipe = child.stdin.take().expect("stdin is piped");
+    pipe.write_all(stdin)
         .await
         .map_err(|e| GhError::Other(e.to_string()))?;
-    drop(stdin);
+    drop(pipe);
 
-    let out = child
+    child
         .wait_with_output()
         .await
-        .map_err(|e| GhError::Other(e.to_string()))?;
-
-    parse_response(
-        out.status.success(),
-        &out.stdout,
-        &String::from_utf8_lossy(&out.stderr),
-    )
+        .map_err(|e| GhError::Other(e.to_string()))
 }
 
 /// Turns `gh`'s output into `T` or a `GhError`. Split out so it can be tested without `gh`.
@@ -331,6 +378,14 @@ mod tests {
 
         cache.clear();
         assert_eq!(cache.get("r", t0 + Duration::from_secs(61)), None);
+    }
+
+    #[test]
+    fn rest_errors() {
+        let e = parse_rest::<Value>(false, b"", "gh: No commit found for SHA: nope (HTTP 422)");
+        assert!(matches!(e, Err(GhError::NotFound(m)) if m.starts_with("No commit")));
+        let v: Value = parse_rest(true, br#"{"sha":"abc"}"#, "").unwrap();
+        assert_eq!(v["sha"], "abc");
     }
 
     #[test]
