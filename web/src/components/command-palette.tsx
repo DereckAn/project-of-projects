@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { FolderGit2, Lightbulb, RefreshCw } from 'lucide-react'
+import { FolderGit2, LayoutDashboard, Lightbulb, RefreshCw } from 'lucide-react'
 import { useEffect } from 'react'
 
 import {
@@ -19,7 +19,8 @@ import { cn } from '@/lib/utils'
 type Project = { repo: string }
 
 const PAGES = [
-  { href: '/', label: 'Projects', icon: FolderGit2 },
+  { href: '/', label: 'Dashboard', icon: LayoutDashboard },
+  { href: '/projects', label: 'Projects', icon: FolderGit2 },
   { href: '/ideas', label: 'Ideas', icon: Lightbulb },
 ]
 

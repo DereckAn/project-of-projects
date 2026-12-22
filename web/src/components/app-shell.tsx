@@ -1,10 +1,11 @@
-import { useQuery } from '@tanstack/react-query'
-import { FolderGit2, History, Lightbulb, Search, Star } from 'lucide-react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { FolderGit2, History, LayoutDashboard, Lightbulb, RefreshCw, Search, Star } from 'lucide-react'
 import { useState } from 'react'
 
 import { CommandPalette } from '@/components/command-palette'
 
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import {
   Sidebar,
@@ -22,9 +23,9 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from '@/components/ui/sidebar'
-import { getJson, useNow, useSyncedAt } from '@/api'
+import { getJson, refreshAll, useNow, useSyncedAt } from '@/api'
 import { projectCode, projectColor, repoName } from '@/lib/project'
-import { cn } from '@/lib/utils'
+import { cn, timeAgo } from '@/lib/utils'
 
 type Viewer = { login: string; name: string | null; avatarUrl: string }
 type Project = { repo: string; added: string; pinned: boolean }
@@ -63,28 +64,41 @@ export function AppShell({
   )
 }
 
-const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
-
 /** "Synced 2 min ago": age of the oldest GitHub data on the page. */
 function SyncedIndicator() {
   const synced = useSyncedAt()
   const now = useNow(15_000)
   if (synced === null) return null
-  const secs = Math.max(0, Math.round((now - synced) / 1000))
-  const text =
-    secs < 45
-      ? 'just now'
-      : secs < 3600
-        ? relative.format(-Math.round(secs / 60), 'minute')
-        : relative.format(-Math.round(secs / 3600), 'hour')
   return (
     <span
       className="hidden items-center gap-1.5 text-xs text-muted-foreground sm:flex"
       title={new Date(synced).toLocaleString()}
     >
       <History className="size-3.5" />
-      Synced {text}
+      Synced {timeAgo(synced, now)}
     </span>
+  )
+}
+
+/** Clears the server's GitHub cache, then refetches everything on the page. */
+export function RefreshButton() {
+  const queryClient = useQueryClient()
+  const [refreshing, setRefreshing] = useState(false)
+
+  async function refresh() {
+    setRefreshing(true)
+    try {
+      await refreshAll(queryClient)
+    } finally {
+      setRefreshing(false)
+    }
+  }
+
+  return (
+    <Button variant="outline" size="sm" onClick={refresh} disabled={refreshing}>
+      <RefreshCw className={cn(refreshing && 'animate-spin')} />
+      {refreshing ? 'Refreshing' : 'Refresh'}
+    </Button>
   )
 }
 
@@ -98,7 +112,14 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
   const ideas = useQuery({ queryKey: ['ideas'], queryFn: () => getJson<Idea[]>('/api/ideas') })
 
   const nav = [
-    { href: '/', label: 'Projects', icon: FolderGit2, active: path === '/', badge: undefined },
+    { href: '/', label: 'Dashboard', icon: LayoutDashboard, active: path === '/', badge: undefined },
+    {
+      href: '/projects',
+      label: 'Projects',
+      icon: FolderGit2,
+      active: /^\/projects\/?$/.test(path),
+      badge: undefined,
+    },
     {
       href: '/ideas',
       label: 'Ideas',

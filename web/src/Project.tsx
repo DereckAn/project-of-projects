@@ -1,18 +1,16 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CircleDot, ExternalLink, GitPullRequest, Lightbulb, Lock, RefreshCw, Tag } from 'lucide-react'
-import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { CircleDot, ExternalLink, GitPullRequest, Lightbulb, Lock, Tag } from 'lucide-react'
 
-import { AppShell, Notice, ProjectChip, StatCard } from '@/components/app-shell'
+import { AppShell, Notice, ProjectChip, RefreshButton, StatCard } from '@/components/app-shell'
 import { PeopleAvatars, PersonAvatar } from '@/components/person-avatar'
 import { Badge } from '@/components/ui/badge'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { repoName } from '@/lib/project'
-import { cn } from '@/lib/utils'
 
-import { getJson, refreshAll } from './api'
+import { getJson } from './api'
 import { IdeaForm } from './Ideas'
 
 // Matches activity::Activity in crates/core.
@@ -94,38 +92,22 @@ type Release = {
 const date = (iso: string) => new Date(iso).toLocaleDateString()
 
 export default function ProjectPage({ repo }: { repo: string }) {
-  const queryClient = useQueryClient()
   const activity = useQuery({
     queryKey: ['activity', repo],
     queryFn: () => getJson<Activity>(`/api/projects/${repo}`),
   })
-  const [refreshing, setRefreshing] = useState(false)
-
-  async function refresh() {
-    setRefreshing(true)
-    try {
-      await refreshAll(queryClient)
-    } finally {
-      setRefreshing(false)
-    }
-  }
 
   return (
     <AppShell
       title={
         <span className="text-muted-foreground">
-          <a href="/" className="hover:text-foreground">
+          <a href="/projects" className="hover:text-foreground">
             Projects
           </a>{' '}
           / <span className="text-foreground">{repoName(repo)}</span>
         </span>
       }
-      actions={
-        <Button variant="outline" size="sm" onClick={refresh} disabled={refreshing}>
-          <RefreshCw className={cn(refreshing && 'animate-spin')} />
-          {refreshing ? 'Refreshing' : 'Refresh'}
-        </Button>
-      }
+      actions={<RefreshButton />}
     >
       {activity.isPending && (
         <div className="flex flex-col gap-3">

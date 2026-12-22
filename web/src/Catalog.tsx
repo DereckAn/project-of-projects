@@ -11,13 +11,12 @@ import {
   LayoutGrid,
   List,
   Lock,
-  RefreshCw,
   Search,
   Star,
 } from 'lucide-react'
 import { useState } from 'react'
 
-import { AppShell, Notice, PageHeader, ProjectChip, StatCard } from '@/components/app-shell'
+import { AppShell, Notice, PageHeader, ProjectChip, RefreshButton, StatCard } from '@/components/app-shell'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
@@ -26,7 +25,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
 
-import { getJson, refreshAll, send } from './api'
+import { getJson, send } from './api'
 
 // Matches gh::Repo in crates/core.
 type Repo = {
@@ -77,18 +76,6 @@ export default function Catalog() {
   const [view, setView] = useState<View>('list')
   const [groupBy, setGroupBy] = useState<GroupBy>('status')
   const [search, setSearch] = useState('')
-  const queryClient = useQueryClient()
-  const [refreshing, setRefreshing] = useState(false)
-
-  // Clears the server's GitHub cache, then refetches everything on the page.
-  async function refresh() {
-    setRefreshing(true)
-    try {
-      await refreshAll(queryClient)
-    } finally {
-      setRefreshing(false)
-    }
-  }
 
   const selected = new Set(projects.data?.map((p) => p.repo))
   const pinned = new Set(projects.data?.filter((p) => p.pinned).map((p) => p.repo))
@@ -136,12 +123,7 @@ export default function Catalog() {
   return (
     <AppShell
       title="Projects"
-      actions={
-        <Button variant="outline" size="sm" onClick={refresh} disabled={refreshing}>
-          <RefreshCw className={cn(refreshing && 'animate-spin')} />
-          {refreshing ? 'Refreshing' : 'Refresh'}
-        </Button>
-      }
+      actions={<RefreshButton />}
     >
       <PageHeader
         title="Projects"
