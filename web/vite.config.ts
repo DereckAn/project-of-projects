@@ -7,6 +7,6 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@': path.resolve(import.meta.dirname, './src') } },
-  // `npm run dev` forwards API calls to `cargo run -p server`.
+  // `bun run dev` forwards API calls to `cargo run -p server`.
   server: { proxy: { '/api': 'http://localhost:4321' } },
 })

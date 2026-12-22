@@ -37,8 +37,8 @@ docker run -i --rm -e GH_TOKEN -v "$PWD":/data ghcr.io/dereckan/project-of-proje
 ## Develop
 
 ```bash
-(cd web && npm ci && npm run build)
+(cd web && bun install && bun run build)
 cargo run -p server          # http://localhost:4321
 ```
 
-For live UI reloads, run `npm run dev` in `web/` next to the server; it forwards `/api` to port 4321.
+For live UI reloads, run `bun run dev` in `web/` next to the server; it forwards `/api` to port 4321.

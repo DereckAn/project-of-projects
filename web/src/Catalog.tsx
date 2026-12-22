@@ -1,12 +1,27 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, Copy, Lock, RefreshCw } from 'lucide-react'
+import {
+  Check,
+  ChevronDown,
+  CircleCheck,
+  CircleDashed,
+  Copy,
+  FolderGit2,
+  LayoutGrid,
+  List,
+  Lock,
+  RefreshCw,
+  Search,
+  Star,
+} from 'lucide-react'
 import { useState } from 'react'
 
-import { AppShell, Notice } from '@/components/app-shell'
+import { AppShell, Notice, PageHeader, ProjectChip, StatCard } from '@/components/app-shell'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
 
 import { getJson, send } from './api'
@@ -25,6 +40,7 @@ type Repo = {
 type Project = { repo: string; added: string; pinned: boolean }
 
 type Filter = 'all' | 'selected' | 'uninitialized'
+type View = 'list' | 'grid'
 
 const FILTERS: [Filter, string][] = [
   ['all', 'All'],
@@ -38,6 +54,12 @@ function coverUrl(repo: Repo): string | null {
   return `/api/img/${repo.nameWithOwner}/${repo.cover.replace(/^\//, '')}`
 }
 
+const date = (iso: string) => new Date(iso).toLocaleDateString()
+
+const icon = (Icon: React.ComponentType<{ className?: string }>, color: string) => (
+  <Icon className={cn('size-4', color)} />
+)
+
 export default function Catalog() {
   const repos = useQuery({ queryKey: ['repos'], queryFn: () => getJson<Repo[]>('/api/repos') })
   const projects = useQuery({
@@ -45,6 +67,8 @@ export default function Catalog() {
     queryFn: () => getJson<Project[]>('/api/projects'),
   })
   const [filter, setFilter] = useState<Filter>('all')
+  const [view, setView] = useState<View>('list')
+  const [search, setSearch] = useState('')
   const queryClient = useQueryClient()
   const [refreshing, setRefreshing] = useState(false)
 
@@ -65,18 +89,33 @@ export default function Catalog() {
     selected: all.filter((r) => selected.has(r.nameWithOwner)).length,
     uninitialized: all.filter((r) => !r.initialized).length,
   }
-  const shown = all.filter((r) =>
-    filter === 'selected'
-      ? selected.has(r.nameWithOwner)
-      : filter === 'uninitialized'
-        ? !r.initialized
-        : true,
+  const query = search.trim().toLowerCase()
+  const shown = all.filter(
+    (r) =>
+      (filter === 'selected'
+        ? selected.has(r.nameWithOwner)
+        : filter === 'uninitialized'
+          ? !r.initialized
+          : true) &&
+      (!query ||
+        r.nameWithOwner.toLowerCase().includes(query) ||
+        r.description?.toLowerCase().includes(query)),
   )
+  const groups: [string, React.ReactNode, Repo[]][] = [
+    ['Selected', icon(Star, 'text-amber-400'), shown.filter((r) => selected.has(r.nameWithOwner))],
+    [
+      'Initialized',
+      icon(CircleCheck, 'text-emerald-400'),
+      shown.filter((r) => r.initialized && !selected.has(r.nameWithOwner)),
+    ],
+    ['Not initialized', icon(CircleDashed, 'text-muted-foreground'), shown.filter((r) => !r.initialized)],
+  ]
   const error = repos.error ?? projects.error
   const loading = repos.isPending || projects.isPending
 
   return (
     <AppShell
+      title="Projects"
       actions={
         <Button variant="outline" size="sm" onClick={refresh} disabled={refreshing}>
           <RefreshCw className={cn(refreshing && 'animate-spin')} />
@@ -84,62 +123,227 @@ export default function Catalog() {
         </Button>
       }
     >
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Projects</h1>
-          <p className="text-sm text-muted-foreground">
-            Pick the repos that belong in the dashboard. Only initialized repos can be selected.
-          </p>
-        </div>
-        <div className="flex gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Filter repos">
-          {FILTERS.map(([key, label]) => (
-            <Button
-              key={key}
-              size="sm"
-              variant={filter === key ? 'secondary' : 'ghost'}
-              aria-pressed={filter === key}
-              onClick={() => setFilter(key)}
-              className={cn(filter === key && 'bg-background shadow-sm')}
-            >
-              {label}
-              <span className="text-muted-foreground tabular-nums">{counts[key]}</span>
-            </Button>
-          ))}
-        </div>
+      <PageHeader
+        title="Projects"
+        description={
+          loading
+            ? 'Loading your repos…'
+            : `${counts.selected} selected · ${all.length} repos on GitHub`
+        }
+      />
+
+      <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard icon={FolderGit2} label="Repos" value={loading ? '–' : all.length} hint="you own" />
+        <StatCard icon={Star} label="Selected" value={loading ? '–' : counts.selected} hint="in the dashboard" />
+        <StatCard
+          icon={CircleCheck}
+          label="Initialized"
+          value={loading ? '–' : all.length - counts.uninitialized}
+          hint="have metadata"
+        />
+        <StatCard
+          icon={Lock}
+          label="Private"
+          value={loading ? '–' : all.filter((r) => r.isPrivate).length}
+          hint="need the image proxy"
+        />
       </div>
 
-      {error && <Notice tone="error">{error.message}</Notice>}
-      {loading && (
-        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Loading repos">
-          {Array.from({ length: 6 }, (_, i) => (
-            <Skeleton key={i} className="h-72 rounded-xl" />
-          ))}
-        </ul>
-      )}
-      {!loading && !error && shown.length === 0 && <Notice>Nothing here.</Notice>}
-      {!loading && !error && (
-        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {shown.map((r) => (
-            <RepoCard key={r.nameWithOwner} repo={r} selected={selected.has(r.nameWithOwner)} />
-          ))}
-        </ul>
-      )}
+      <div className="rounded-xl bg-muted/30 p-2 ring-1 ring-foreground/10">
+        <div className="flex flex-wrap items-center gap-2 p-2">
+          <div className="relative w-full sm:w-64">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search projects…"
+              aria-label="Search projects"
+              className="pl-8"
+            />
+          </div>
+          <div className="flex gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Filter repos">
+            {FILTERS.map(([key, label]) => (
+              <Button
+                key={key}
+                size="sm"
+                variant="ghost"
+                aria-pressed={filter === key}
+                onClick={() => setFilter(key)}
+                className={cn(filter === key && 'bg-background shadow-sm')}
+              >
+                {label}
+                <span className="text-muted-foreground tabular-nums">{counts[key]}</span>
+              </Button>
+            ))}
+          </div>
+          <div className="ml-auto flex gap-1 rounded-lg bg-muted p-1" role="group" aria-label="View">
+            {(
+              [
+                ['list', 'List', List],
+                ['grid', 'Grid', LayoutGrid],
+              ] as const
+            ).map(([key, label, Icon]) => (
+              <Button
+                key={key}
+                size="sm"
+                variant="ghost"
+                aria-pressed={view === key}
+                onClick={() => setView(key)}
+                className={cn(view === key && 'bg-background shadow-sm')}
+              >
+                <Icon /> {label}
+              </Button>
+            ))}
+          </div>
+        </div>
+
+        {error && (
+          <div className="p-4">
+            <Notice tone="error">{error.message}</Notice>
+          </div>
+        )}
+        {loading && (
+          <div className="flex flex-col gap-2 p-2">
+            {Array.from({ length: 6 }, (_, i) => (
+              <Skeleton key={i} className="h-14 rounded-lg" />
+            ))}
+          </div>
+        )}
+        {!loading && !error && shown.length === 0 && (
+          <div className="p-6">
+            <Notice>Nothing matches.</Notice>
+          </div>
+        )}
+        {!loading && !error && shown.length > 0 && view === 'list' && (
+          <div className="overflow-hidden rounded-lg bg-card ring-1 ring-foreground/10">
+            <div className="hidden grid-cols-[minmax(0,1fr)_8.5rem_6.5rem_7.5rem] gap-4 border-b px-4 py-2.5 text-xs text-muted-foreground lg:grid">
+              <span>Name</span>
+              <span>Status</span>
+              <span>Updated</span>
+              <span />
+            </div>
+            {groups.map(([label, icon, items]) =>
+              items.length ? (
+                <Group key={label} label={label} icon={icon} count={items.length}>
+                  {items.map((r) => (
+                    <RepoRow key={r.nameWithOwner} repo={r} selected={selected.has(r.nameWithOwner)} />
+                  ))}
+                </Group>
+              ) : null,
+            )}
+          </div>
+        )}
+        {!loading && !error && shown.length > 0 && view === 'grid' && (
+          <ul className="grid gap-3 p-1 sm:grid-cols-2 lg:grid-cols-3">
+            {shown.map((r) => (
+              <RepoCard key={r.nameWithOwner} repo={r} selected={selected.has(r.nameWithOwner)} />
+            ))}
+          </ul>
+        )}
+        {!loading && !error && (
+          <p className="px-3 pt-3 pb-1 text-xs text-muted-foreground">{shown.length} projects</p>
+        )}
+      </div>
     </AppShell>
   )
 }
 
-function RepoCard({ repo, selected }: { repo: Repo; selected: boolean }) {
+function Group({
+  label,
+  icon,
+  count,
+  children,
+}: {
+  label: string
+  icon: React.ReactNode
+  count: number
+  children: React.ReactNode
+}) {
+  return (
+    <details open className="group/section">
+      <summary className="flex cursor-pointer list-none items-center gap-2 border-b bg-muted/40 px-4 py-2 text-sm font-medium">
+        <ChevronDown className="size-4 text-muted-foreground transition-transform group-not-open/section:-rotate-90" />
+        {icon}
+        {label}
+        <span className="text-muted-foreground tabular-nums">{count}</span>
+      </summary>
+      <ul className="divide-y border-b">{children}</ul>
+    </details>
+  )
+}
+
+/** Select / Unselect, shared by the list row and the grid card. */
+function useToggle(repo: Repo, selected: boolean) {
   const queryClient = useQueryClient()
-  const toggle = useMutation({
+  return useMutation({
     mutationFn: () =>
       selected
         ? send(`/api/projects/${repo.nameWithOwner}`, 'DELETE')
         : send('/api/projects', 'POST', { repo: repo.nameWithOwner }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['projects'] }),
   })
+}
+
+function StatusBadge({ initialized }: { initialized: boolean }) {
+  return initialized ? (
+    <Badge className="bg-emerald-500/15 text-emerald-400">
+      <span className="size-1.5 rounded-full bg-emerald-400" /> Initialized
+    </Badge>
+  ) : (
+    <Badge variant="secondary">
+      <span className="size-1.5 rounded-full bg-muted-foreground" /> Not initialized
+    </Badge>
+  )
+}
+
+function RepoRow({ repo, selected }: { repo: Repo; selected: boolean }) {
+  const toggle = useToggle(repo, selected)
+
+  return (
+    <li className="grid items-center gap-x-4 gap-y-2 px-4 py-3 text-sm lg:grid-cols-[minmax(0,1fr)_8.5rem_6.5rem_7.5rem]">
+      <div className="flex min-w-0 items-center gap-3">
+        <ProjectChip repo={repo.nameWithOwner} />
+        <div className="min-w-0">
+          <a href={`/projects/${repo.nameWithOwner}`} className="font-medium hover:underline">
+            {repoName(repo.nameWithOwner)}
+          </a>
+          <p className="flex items-center gap-1 truncate text-xs text-muted-foreground">
+            {repo.isPrivate && <Lock className="size-3 shrink-0" aria-label="Private" />}
+            <span className="truncate">{repo.description ?? 'No description'}</span>
+          </p>
+        </div>
+      </div>
+      <div>
+        <StatusBadge initialized={repo.initialized} />
+      </div>
+      <span className="text-muted-foreground tabular-nums">{date(repo.updatedAt)}</span>
+      <div className="flex justify-end gap-1">
+        {repo.initialized ? (
+          <Button
+            size="sm"
+            variant={selected ? 'outline' : 'default'}
+            onClick={() => toggle.mutate()}
+            disabled={toggle.isPending}
+          >
+            {toggle.isPending ? '…' : selected ? 'Unselect' : 'Select'}
+          </Button>
+        ) : (
+          <CopyInit repo={repo.nameWithOwner} label />
+        )}
+      </div>
+      {toggle.isError && (
+        <div className="lg:col-span-4">
+          <Notice tone="error">{toggle.error.message}</Notice>
+        </div>
+      )}
+    </li>
+  )
+}
+
+function RepoCard({ repo, selected }: { repo: Repo; selected: boolean }) {
+  const toggle = useToggle(repo, selected)
   const [coverFailed, setCoverFailed] = useState(false)
   const cover = coverFailed ? null : coverUrl(repo)
-  const name = repo.nameWithOwner.split('/')[1]
 
   return (
     <li>
@@ -154,29 +358,21 @@ function RepoCard({ repo, selected }: { repo: Repo; selected: boolean }) {
               className="h-full w-full object-cover"
             />
           ) : (
-            <div className="flex h-full items-center justify-center text-3xl font-semibold text-muted-foreground/40">
-              {name.slice(0, 2).toUpperCase()}
+            <div className="flex h-full items-center justify-center">
+              <ProjectChip repo={repo.nameWithOwner} className="h-12 w-16 text-base" />
             </div>
           )}
         </div>
         <CardContent className="flex flex-1 flex-col gap-2 py-4">
           <div className="flex items-start justify-between gap-2">
-            <h2 className="font-medium break-all">
-              <a href={`/projects/${repo.nameWithOwner}`} className="hover:underline">
-                {name}
-              </a>
-            </h2>
-            {repo.initialized ? (
-              <Badge className="shrink-0 bg-emerald-500/15 text-emerald-400">Initialized</Badge>
-            ) : (
-              <Badge variant="secondary" className="shrink-0">
-                Not initialized
-              </Badge>
-            )}
+            <a href={`/projects/${repo.nameWithOwner}`} className="font-medium break-all hover:underline">
+              {repoName(repo.nameWithOwner)}
+            </a>
+            <StatusBadge initialized={repo.initialized} />
           </div>
           {repo.description && <p className="text-sm text-muted-foreground">{repo.description}</p>}
           <p className="flex items-center gap-1 text-xs text-muted-foreground">
-            Updated {new Date(repo.updatedAt).toLocaleDateString()}
+            Updated {date(repo.updatedAt)}
             {repo.isPrivate && (
               <>
                 {' · '}
@@ -184,46 +380,46 @@ function RepoCard({ repo, selected }: { repo: Repo; selected: boolean }) {
               </>
             )}
           </p>
-          {!repo.initialized && <InitCommand repo={repo.nameWithOwner} />}
           {toggle.isError && <Notice tone="error">{toggle.error.message}</Notice>}
         </CardContent>
-        <CardFooter>
-          <Button
-            className="w-full"
-            variant={selected ? 'outline' : 'default'}
-            onClick={() => toggle.mutate()}
-            disabled={!repo.initialized || toggle.isPending}
-            title={repo.initialized ? undefined : 'Run the init command first'}
-          >
-            {toggle.isPending ? '…' : selected ? 'Unselect' : 'Select'}
-          </Button>
+        <CardFooter className="gap-2">
+          {repo.initialized ? (
+            <Button
+              className="w-full"
+              variant={selected ? 'outline' : 'default'}
+              onClick={() => toggle.mutate()}
+              disabled={toggle.isPending}
+            >
+              {toggle.isPending ? '…' : selected ? 'Unselect' : 'Select'}
+            </Button>
+          ) : (
+            <CopyInit repo={repo.nameWithOwner} label />
+          )}
         </CardFooter>
       </Card>
     </li>
   )
 }
 
-function InitCommand({ repo }: { repo: string }) {
+/** Copies `gh repo clone … && bunx da-proj --init` for a repo that isn't initialized. */
+function CopyInit({ repo, label }: { repo: string; label?: boolean }) {
   const [copied, setCopied] = useState(false)
-  const command = `gh repo clone ${repo} && cd ${repo.split('/')[1]} && bunx da-proj --init`
+  const command = `gh repo clone ${repo} && cd ${repoName(repo)} && bunx da-proj --init`
 
   return (
-    <div className="flex items-center gap-2 rounded-md border bg-muted/50 py-1 pr-1 pl-2">
-      <code className="flex-1 truncate font-mono text-xs text-muted-foreground" title={command}>
-        {command}
-      </code>
-      <Button
-        size="icon-xs"
-        variant="ghost"
-        aria-label={copied ? 'Copied' : 'Copy init command'}
-        onClick={async () => {
-          await navigator.clipboard.writeText(command)
-          setCopied(true)
-          setTimeout(() => setCopied(false), 1500)
-        }}
-      >
-        {copied ? <Check /> : <Copy />}
-      </Button>
-    </div>
+    <Button
+      size="sm"
+      variant="ghost"
+      title={command}
+      aria-label={copied ? 'Copied' : 'Copy init command'}
+      onClick={async () => {
+        await navigator.clipboard.writeText(command)
+        setCopied(true)
+        setTimeout(() => setCopied(false), 1500)
+      }}
+    >
+      {copied ? <Check /> : <Copy />}
+      {label && (copied ? 'Copied' : 'Copy init')}
+    </Button>
   )
 }

@@ -354,6 +354,24 @@ pub async fn repos() -> Result<Vec<Repo>, GhError> {
     }
 }
 
+/// The logged-in GitHub user, for the sidebar.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Viewer {
+    pub login: String,
+    pub name: Option<String>,
+    pub avatar_url: String,
+}
+
+pub async fn viewer() -> Result<Viewer, GhError> {
+    #[derive(Deserialize)]
+    struct Data {
+        viewer: Viewer,
+    }
+    let data: Data = graphql("query { viewer { login name avatarUrl } }", json!({})).await?;
+    Ok(data.viewer)
+}
+
 const REPO_METADATA: &str = r#"
 query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {

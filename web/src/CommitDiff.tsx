@@ -1,11 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, ExternalLink } from 'lucide-react'
+import { ExternalLink } from 'lucide-react'
 
 import { AppShell, Notice } from '@/components/app-shell'
 import { Badge } from '@/components/ui/badge'
 import { buttonVariants } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+
+import { repoName } from '@/lib/project'
 
 import { getJson } from './api'
 
@@ -43,24 +45,29 @@ export default function CommitDiffPage({ repo, sha }: { repo: string; sha: strin
   })
 
   return (
-    <AppShell>
-      <a
-        href={`/projects/${repo}`}
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-      >
-        <ArrowLeft className="size-4" /> {repo}
-      </a>
+    <AppShell
+      title={
+        <span className="text-muted-foreground">
+          <a href="/" className="hover:text-foreground">
+            Projects
+          </a>{' '}
+          /{' '}
+          <a href={`/projects/${repo}`} className="hover:text-foreground">
+            {repoName(repo)}
+          </a>{' '}
+          / <span className="font-mono text-foreground">{sha.slice(0, 7)}</span>
+        </span>
+      }
+    >
       {diff.isPending && (
-        <div className="mt-6 flex flex-col gap-3">
+        <div className="flex flex-col gap-3">
           <Skeleton className="h-7 w-96" />
           <Skeleton className="h-4 w-64" />
           <Skeleton className="mt-4 h-80 w-full rounded-xl" />
         </div>
       )}
       {diff.isError && (
-        <div className="mt-6">
-          <Notice tone="error">{diff.error.message}</Notice>
-        </div>
+        <Notice tone="error">{diff.error.message}</Notice>
       )}
       {diff.data && <Diff diff={diff.data} />}
     </AppShell>
@@ -73,7 +80,7 @@ function Diff({ diff }: { diff: CommitDiff }) {
 
   return (
     <>
-      <header className="mt-4 mb-6 border-b pb-4">
+      <header className="mb-6 border-b pb-4">
         <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
         {body && (
           <pre className="mt-2 font-sans text-sm whitespace-pre-wrap text-muted-foreground">{body}</pre>

@@ -45,6 +45,7 @@ async fn main() {
     }
 
     let app = Router::new()
+        .route("/api/me", get(me))
         .route("/api/repos", get(repos))
         .route("/api/projects", get(list_projects).post(select_project))
         .route(
@@ -86,6 +87,10 @@ impl Refresh {
             gh::clear_cache();
         }
     }
+}
+
+async fn me() -> Result<Json<gh::Viewer>, ApiError> {
+    Ok(Json(gh::viewer().await?))
 }
 
 async fn repos(Query(r): Query<Refresh>) -> Result<Json<Vec<gh::Repo>>, ApiError> {

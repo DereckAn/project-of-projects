@@ -1,13 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ExternalLink, Lock, RefreshCw } from 'lucide-react'
+import { CircleDot, ExternalLink, GitPullRequest, Lightbulb, Lock, RefreshCw, Tag } from 'lucide-react'
 import { useState } from 'react'
 
-import { AppShell, Notice } from '@/components/app-shell'
+import { AppShell, Notice, ProjectChip, StatCard } from '@/components/app-shell'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
 
 import { getJson } from './api'
@@ -109,6 +110,14 @@ export default function ProjectPage({ repo }: { repo: string }) {
 
   return (
     <AppShell
+      title={
+        <span className="text-muted-foreground">
+          <a href="/" className="hover:text-foreground">
+            Projects
+          </a>{' '}
+          / <span className="text-foreground">{repoName(repo)}</span>
+        </span>
+      }
       actions={
         <Button variant="outline" size="sm" onClick={refresh} disabled={refreshing}>
           <RefreshCw className={cn(refreshing && 'animate-spin')} />
@@ -116,20 +125,15 @@ export default function ProjectPage({ repo }: { repo: string }) {
         </Button>
       }
     >
-      <a href="/" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="size-4" /> All projects
-      </a>
       {activity.isPending && (
-        <div className="mt-6 flex flex-col gap-3">
+        <div className="flex flex-col gap-3">
           <Skeleton className="h-8 w-64" />
           <Skeleton className="h-4 w-96" />
           <Skeleton className="mt-6 h-64 w-full rounded-xl" />
         </div>
       )}
       {activity.isError && (
-        <div className="mt-6">
-          <Notice tone="error">{activity.error.message}</Notice>
-        </div>
+        <Notice tone="error">{activity.error.message}</Notice>
       )}
       {activity.data && <Body a={activity.data} />}
     </AppShell>
@@ -149,9 +153,10 @@ function Body({ a }: { a: Activity }) {
 
   return (
     <>
-      <header className="mt-4 mb-6 flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight">{m?.title ?? a.nameWithOwner.split('/')[1]}</h1>
+      <header className="mb-6 flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <ProjectChip repo={a.nameWithOwner} className="h-10 w-12 text-xs" />
+          <h1 className="text-3xl font-semibold tracking-tight">{m?.title ?? repoName(a.nameWithOwner)}</h1>
           {m && <Badge variant="secondary">{m.status}</Badge>}
           {m && <Badge variant="outline">{m.type}</Badge>}
           {a.isPrivate && (
@@ -178,8 +183,20 @@ function Body({ a }: { a: Activity }) {
         </div>
       </header>
 
-      <Tabs defaultValue="commits">
-        <TabsList variant="line" aria-label="Project activity" className="mb-2">
+      <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard icon={Lightbulb} label="Ideas" value={a.openIdeaCount} hint="open" />
+        <StatCard icon={CircleDot} label="Issues" value={a.openIssueCount - a.openIdeaCount} hint="open, without ideas" />
+        <StatCard icon={GitPullRequest} label="Pull requests" value={a.openPullRequestCount} hint="open" />
+        <StatCard
+          icon={Tag}
+          label="Releases"
+          value={a.releaseCount}
+          hint={a.releases[0] ? `latest ${a.releases[0].tagName}` : 'none yet'}
+        />
+      </div>
+
+      <Tabs defaultValue="commits" className="rounded-xl bg-muted/30 p-2 ring-1 ring-foreground/10">
+        <TabsList variant="line" aria-label="Project activity" className="mb-1 px-2">
           {tabs.map(([value, label, count]) => (
             <TabsTrigger key={value} value={value}>
               {label}
@@ -285,16 +302,12 @@ function IssueList({
       {items.map((i) => (
         <Row key={i.number}>
           <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-            <External href={i.url}>
-              <span className="text-muted-foreground">#{i.number}</span> {i.title}
-            </External>
+            <CircleDot className="size-4 shrink-0 text-emerald-400" />
+            <span className="w-12 shrink-0 font-mono text-xs text-muted-foreground">#{i.number}</span>
+            <External href={i.url}>{i.title}</External>
             {i.labels.map((l) => (
-              <Badge
-                key={l.name}
-                variant="outline"
-                className="font-normal"
-                style={{ borderColor: `#${l.color}88`, backgroundColor: `#${l.color}26`, color: `#${l.color}` }}
-              >
+              <Badge key={l.name} variant="outline" className="rounded-full font-normal text-muted-foreground">
+                <span className="size-1.5 rounded-full" style={{ backgroundColor: `#${l.color}` }} />
                 {l.name}
               </Badge>
             ))}
@@ -327,9 +340,9 @@ function PullRequests({ a }: { a: Activity }) {
       {a.pullRequests.map((p) => (
         <Row key={p.number}>
           <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-            <External href={p.url}>
-              <span className="text-muted-foreground">#{p.number}</span> {p.title}
-            </External>
+            <GitPullRequest className="size-4 shrink-0 text-emerald-400" />
+            <span className="w-12 shrink-0 font-mono text-xs text-muted-foreground">#{p.number}</span>
+            <External href={p.url}>{p.title}</External>
             {p.isDraft && <Badge variant="outline">draft</Badge>}
             {p.reviewDecision && (
               <Badge variant="secondary">{p.reviewDecision.toLowerCase().replace('_', ' ')}</Badge>

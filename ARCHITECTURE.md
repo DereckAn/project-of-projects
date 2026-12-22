@@ -78,7 +78,7 @@ Private repos can't use raw GitHub URLs from the browser, so the server fetches 
 | Metadata parsing | `serde` + `serde_yaml` on the front matter | The MDX body isn't needed. |
 | Cache | In-memory map with a TTL (~60 s) | Enough for a single-user local tool. |
 | MCP | `rmcp` (official Rust MCP SDK) | Same language and same `core` crate as the server. |
-| Frontend | React + Vite + TypeScript + Tailwind + TanStack Query, components from shadcn/ui on the ui-sdk base (Nova preset, lucide icons), dark mode only | More mature than the Rust options (Leptos, Dioxus) for cards, galleries, diff views and charts. shadcn components live in `web/src/components/ui/` and are edited like our own code. See Open questions. |
+| Frontend | React + Vite + TypeScript + Tailwind + TanStack Query, built with bun; components from shadcn/ui on the ui-sdk base (Nova preset, lucide icons), inset sidebar layout, dark mode only | More mature than the Rust options (Leptos, Dioxus) for cards, galleries, diff views and charts. shadcn components live in `web/src/components/ui/` and are edited like our own code. See Open questions. |
 | projects-cli | Stays TypeScript (Bun, published to npm) | It works and is published. A Rust rewrite is an open question. |
 
 ## Code layout (planned)
@@ -88,7 +88,7 @@ Cargo.toml              # workspace
 crates/core/src/{lib,gh,meta,store,activity,ideas}.rs   # package `pop-core` ("core" would shadow Rust's built-in crate)
 crates/server/src/main.rs
 crates/mcp/src/main.rs
-web/                    # Vite app; `npm run build` → web/dist, served by the server
+web/                    # Vite app (bun); `bun run build` → web/dist, served by the server
 skills/project-of-projects/SKILL.md
 projects.toml
 Containerfile           # multi-stage: build web + Rust, small runtime image with gh and bun
@@ -174,8 +174,10 @@ Board: [project-of-projects](https://github.com/users/DereckAn/projects/12). Mil
 | M4 · projects-cli upgrade | [#5 Initialize repos from the dashboard](https://github.com/DereckAn/project-of-projects/issues/5) |
 | M5 · Claude integration | [#6 Claude can read projects and add ideas](https://github.com/DereckAn/project-of-projects/issues/6) |
 | M6 · Releases and packages | [#29 See and publish releases and packages](https://github.com/DereckAn/project-of-projects/issues/29) |
+| M7 · Workspace views | [#53 Quick wins in the dashboard UI](https://github.com/DereckAn/project-of-projects/issues/53), [#54 Dashboard home](https://github.com/DereckAn/project-of-projects/issues/54), [#55 Inbox from GitHub notifications](https://github.com/DereckAn/project-of-projects/issues/55), [#56 Issues across projects](https://github.com/DereckAn/project-of-projects/issues/56), [#57 Project overview](https://github.com/DereckAn/project-of-projects/issues/57) |
+| M8 · Planning views | [#58 Planning views from milestones and releases](https://github.com/DereckAn/project-of-projects/issues/58) |
 
-Suggested order: M0 → M1 → M2 → M3 → M6 → M5 → M4. M4 touches another repo, and the manual init command covers it until then.
+Suggested order: M0 → M1 → M2 → M3 → M7 → M6 → M5 → M4 → M8. M7 builds on the sidebar UI; M4 touches another repo, and the manual init command covers it until then; M8 waits for the GitHub Project (v2) decision in #76.
 
 ## Open questions
 
@@ -190,6 +192,8 @@ Suggested order: M0 → M1 → M2 → M3 → M6 → M5 → M4. M4 touches anothe
 
 | Date | Decision | Why | Issue |
 |---|---|---|---|
+| 2026-12-22 | Web app uses bun (install, build, dev) instead of npm; lockfile is `web/bun.lock` | One JS toolchain with projects-cli; faster installs. The image builds `web/` in `oven/bun` | — |
+| 2026-12-22 | Layout: inset sidebar (Workspace links, selected projects, GitHub user) around every page, with stat cards and grouped lists | Reference: a project-management dashboard layout the owner picked; built from shadcn parts, no template code | — |
 | 2026-12-22 | UI uses shadcn/ui on the ui-sdk base, always dark (`class="dark"` on `<html>`) | Consistent, accessible components without a design system of our own; one theme to maintain. ui-sdk is still beta (`0.1.0-beta`) | — |
 | 2026-12-21 | `chrono` (clock only) for the `added` date in `projects.toml` | Local date; hand-rolled UTC math gave tomorrow's date in the evening | #13 |
 | 2026-12-14 | Binaries and mod `.jar` files are published as GitHub Releases, not GitHub Packages; the dashboard reads Packages but doesn't publish to them | Releases give public, no-login downloads; Packages are for package managers and are built by each repo's CI | #29 |

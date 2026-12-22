@@ -1,11 +1,11 @@
 # Multi-stage build: web app, Rust binaries, then a small runtime with gh, git and bun.
 
-FROM docker.io/library/node:22-slim AS web
+FROM docker.io/oven/bun:1 AS web
 WORKDIR /src/web
-COPY web/package.json web/package-lock.json ./
-RUN npm ci
+COPY web/package.json web/bun.lock ./
+RUN bun install --frozen-lockfile
 COPY web/ ./
-RUN npm run build
+RUN bun run build
 
 FROM docker.io/library/rust:1-slim-trixie AS rust
 WORKDIR /src
