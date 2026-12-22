@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  Archive,
   Check,
   ChevronDown,
   CircleCheck,
+  CircleDot,
   CircleDashed,
   Copy,
   FolderGit2,
@@ -34,6 +36,10 @@ type Repo = {
   isPrivate: boolean
   initialized: boolean
   cover: string | null
+  status: 'active' | 'archived' | 'in-progress' | null
+  openIssues: number
+  closedIssues: number
+  ci: string | null
 }
 
 // Matches GET /api/projects.
@@ -41,6 +47,7 @@ type Project = { repo: string; added: string; pinned: boolean }
 
 type Filter = 'all' | 'selected' | 'uninitialized'
 type View = 'list' | 'grid'
+type GroupBy = 'status' | 'selection'
 
 const FILTERS: [Filter, string][] = [
   ['all', 'All'],
@@ -68,6 +75,7 @@ export default function Catalog() {
   })
   const [filter, setFilter] = useState<Filter>('all')
   const [view, setView] = useState<View>('list')
+  const [groupBy, setGroupBy] = useState<GroupBy>('status')
   const [search, setSearch] = useState('')
   const queryClient = useQueryClient()
   const [refreshing, setRefreshing] = useState(false)
@@ -102,22 +110,26 @@ export default function Catalog() {
         r.nameWithOwner.toLowerCase().includes(query) ||
         r.description?.toLowerCase().includes(query)),
   )
-  const groups: [string, React.ReactNode, Repo[]][] = [
-    [
-      'Selected',
-      icon(Star, 'text-amber-400'),
-      // Pinned first.
-      shown
-        .filter((r) => selected.has(r.nameWithOwner))
-        .sort((a, b) => Number(pinned.has(b.nameWithOwner)) - Number(pinned.has(a.nameWithOwner))),
-    ],
-    [
-      'Initialized',
-      icon(CircleCheck, 'text-emerald-400'),
-      shown.filter((r) => r.initialized && !selected.has(r.nameWithOwner)),
-    ],
-    ['Not initialized', icon(CircleDashed, 'text-muted-foreground'), shown.filter((r) => !r.initialized)],
-  ]
+  // Pinned, then selected, then by name.
+  const rank = (r: Repo) => (pinned.has(r.nameWithOwner) ? 0 : selected.has(r.nameWithOwner) ? 1 : 2)
+  const ordered = [...shown].sort((a, b) => rank(a) - rank(b))
+  const groups: [string, React.ReactNode, Repo[]][] =
+    groupBy === 'status'
+      ? [
+          ['In progress', icon(CircleDot, 'text-amber-400'), ordered.filter((r) => r.status === 'in-progress')],
+          ['Active', icon(CircleCheck, 'text-emerald-400'), ordered.filter((r) => r.status === 'active')],
+          ['Archived', icon(Archive, 'text-muted-foreground'), ordered.filter((r) => r.status === 'archived')],
+          ['Not initialized', icon(CircleDashed, 'text-muted-foreground'), ordered.filter((r) => !r.initialized)],
+        ]
+      : [
+          ['Selected', icon(Star, 'text-amber-400'), ordered.filter((r) => selected.has(r.nameWithOwner))],
+          [
+            'Initialized',
+            icon(CircleCheck, 'text-emerald-400'),
+            ordered.filter((r) => r.initialized && !selected.has(r.nameWithOwner)),
+          ],
+          ['Not initialized', icon(CircleDashed, 'text-muted-foreground'), ordered.filter((r) => !r.initialized)],
+        ]
   const error = repos.error ?? projects.error
   const loading = repos.isPending || projects.isPending
 
@@ -184,6 +196,26 @@ export default function Catalog() {
               </Button>
             ))}
           </div>
+          <div className="flex items-center gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Group by">
+            <span className="px-2 text-xs text-muted-foreground">Group</span>
+            {(
+              [
+                ['status', 'Status'],
+                ['selection', 'Selection'],
+              ] as const
+            ).map(([key, label]) => (
+              <Button
+                key={key}
+                size="sm"
+                variant="ghost"
+                aria-pressed={groupBy === key}
+                onClick={() => setGroupBy(key)}
+                className={cn(groupBy === key && 'bg-background shadow-sm')}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
           <div className="ml-auto flex gap-1 rounded-lg bg-muted p-1" role="group" aria-label="View">
             {(
               [
@@ -224,9 +256,10 @@ export default function Catalog() {
         )}
         {!loading && !error && shown.length > 0 && view === 'list' && (
           <div className="overflow-hidden rounded-lg bg-card ring-1 ring-foreground/10">
-            <div className="hidden grid-cols-[minmax(0,1fr)_8.5rem_6.5rem_7.5rem] gap-4 border-b px-4 py-2.5 text-xs text-muted-foreground lg:grid">
+            <div className="hidden grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_6rem_7rem] gap-4 border-b px-4 py-2.5 text-xs text-muted-foreground lg:grid">
               <span>Name</span>
-              <span>Status</span>
+              <span>Progress</span>
+              <span>Health</span>
               <span>Updated</span>
               <span />
             </div>
@@ -324,6 +357,55 @@ function useToggle(repo: Repo, selected: boolean) {
   })
 }
 
+/** Closed issues out of all issues, as a ring and a percentage. */
+function Progress({ repo }: { repo: Repo }) {
+  const total = repo.openIssues + repo.closedIssues
+  if (total === 0) return <span className="text-xs text-muted-foreground">No issues</span>
+  const pct = Math.round((repo.closedIssues / total) * 100)
+  const r = 7
+  const c = 2 * Math.PI * r
+  return (
+    <span
+      className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums"
+      title={`${repo.closedIssues} of ${total} issues closed`}
+    >
+      <svg viewBox="0 0 18 18" className="size-4 -rotate-90" aria-hidden="true">
+        <circle cx="9" cy="9" r={r} fill="none" strokeWidth="2.5" className="stroke-muted" />
+        <circle
+          cx="9"
+          cy="9"
+          r={r}
+          fill="none"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeDasharray={c}
+          strokeDashoffset={c * (1 - pct / 100)}
+          className={pct === 100 ? 'stroke-emerald-400' : 'stroke-sky-400'}
+        />
+      </svg>
+      {pct}%
+    </span>
+  )
+}
+
+const HEALTH: Record<string, [string, string]> = {
+  SUCCESS: ['Passing', 'bg-emerald-500/15 text-emerald-400'],
+  FAILURE: ['Failing', 'bg-red-500/15 text-red-400'],
+  ERROR: ['Failing', 'bg-red-500/15 text-red-400'],
+  PENDING: ['Running', 'bg-amber-500/15 text-amber-400'],
+  EXPECTED: ['Waiting', 'bg-amber-500/15 text-amber-400'],
+}
+
+/** CI on the default branch's last commit. */
+function HealthBadge({ ci }: { ci: string | null }) {
+  const [label, style] = (ci && HEALTH[ci]) || ['No CI', 'bg-muted text-muted-foreground']
+  return (
+    <Badge className={style} title={ci ? `Default branch checks: ${ci.toLowerCase()}` : 'No checks on the default branch'}>
+      <span className="size-1.5 rounded-full bg-current" /> {label}
+    </Badge>
+  )
+}
+
 function StatusBadge({ initialized }: { initialized: boolean }) {
   return initialized ? (
     <Badge className="bg-emerald-500/15 text-emerald-400">
@@ -340,12 +422,16 @@ function RepoRow({ repo, selected, pinned }: { repo: Repo; selected: boolean; pi
   const toggle = useToggle(repo, selected)
 
   return (
-    <li className="grid items-center gap-x-4 gap-y-2 px-4 py-3 text-sm lg:grid-cols-[minmax(0,1fr)_8.5rem_6.5rem_7.5rem]">
+    <li className="grid items-center gap-x-4 gap-y-2 px-4 py-3 text-sm lg:grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_6rem_7rem]">
       <div className="flex min-w-0 items-center gap-3">
         <ProjectChip repo={repo.nameWithOwner} />
         <div className="min-w-0">
-          <div className="flex items-center gap-1">
-            <a href={`/projects/${repo.nameWithOwner}`} className="font-medium hover:underline">
+          <div className="flex min-w-0 items-center gap-1">
+            <a
+              href={`/projects/${repo.nameWithOwner}`}
+              title={repo.nameWithOwner}
+              className="truncate font-medium hover:underline"
+            >
               {repoName(repo.nameWithOwner)}
             </a>
             {selected && <PinButton repo={repo.nameWithOwner} pinned={pinned} />}
@@ -356,8 +442,9 @@ function RepoRow({ repo, selected, pinned }: { repo: Repo; selected: boolean; pi
           </p>
         </div>
       </div>
+      <Progress repo={repo} />
       <div>
-        <StatusBadge initialized={repo.initialized} />
+        <HealthBadge ci={repo.ci} />
       </div>
       <span className="text-muted-foreground tabular-nums">{date(repo.updatedAt)}</span>
       <div className="flex justify-end gap-1">
@@ -375,7 +462,7 @@ function RepoRow({ repo, selected, pinned }: { repo: Repo; selected: boolean; pi
         )}
       </div>
       {toggle.isError && (
-        <div className="lg:col-span-4">
+        <div className="lg:col-span-5">
           <Notice tone="error">{toggle.error.message}</Notice>
         </div>
       )}
@@ -408,15 +495,23 @@ function RepoCard({ repo, selected, pinned }: { repo: Repo; selected: boolean; p
         </div>
         <CardContent className="flex flex-1 flex-col gap-2 py-4">
           <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-1">
-              <a href={`/projects/${repo.nameWithOwner}`} className="font-medium break-all hover:underline">
+            <div className="flex min-w-0 items-center gap-1">
+              <a
+                href={`/projects/${repo.nameWithOwner}`}
+                title={repo.nameWithOwner}
+                className="truncate font-medium hover:underline"
+              >
                 {repoName(repo.nameWithOwner)}
               </a>
               {selected && <PinButton repo={repo.nameWithOwner} pinned={pinned} />}
             </div>
-            <StatusBadge initialized={repo.initialized} />
           </div>
           {repo.description && <p className="text-sm text-muted-foreground">{repo.description}</p>}
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge initialized={repo.initialized} />
+            <HealthBadge ci={repo.ci} />
+            <Progress repo={repo} />
+          </div>
           <p className="flex items-center gap-1 text-xs text-muted-foreground">
             Updated {date(repo.updatedAt)}
             {repo.isPrivate && (

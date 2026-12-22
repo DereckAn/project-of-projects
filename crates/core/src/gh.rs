@@ -304,6 +304,9 @@ query($cursor: String) {
         updatedAt
         isPrivate
         metadata: object(expression: "HEAD:.project-metadata.mdx") { ... on Blob { text } }
+        openIssues: issues(states: OPEN) { totalCount }
+        closedIssues: issues(states: CLOSED) { totalCount }
+        defaultBranchRef { target { ... on Commit { statusCheckRollup { state } } } }
       }
       pageInfo { hasNextPage endCursor }
     }
@@ -324,6 +327,13 @@ pub struct Repo {
     pub initialized: bool,
     /// `images.cover` from the metadata, e.g. `/proj-images/cover.webp`.
     pub cover: Option<String>,
+    /// `status` from the metadata (active, archived, in-progress).
+    pub status: Option<meta::Status>,
+    pub open_issues: u32,
+    pub closed_issues: u32,
+    /// Checks on the default branch's last commit: SUCCESS, FAILURE, PENDING, ERROR,
+    /// EXPECTED, or None when the repo has no CI.
+    pub ci: Option<String>,
 }
 
 /// Every repo the logged-in user owns, following all pages, with its metadata checked.
@@ -350,6 +360,27 @@ pub async fn repos() -> Result<Vec<Repo>, GhError> {
         updated_at: String,
         is_private: bool,
         metadata: Option<Blob>,
+        open_issues: Count,
+        closed_issues: Count,
+        default_branch_ref: Option<BranchRef>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Count {
+        total_count: u32,
+    }
+    #[derive(Deserialize)]
+    struct BranchRef {
+        target: Option<Target>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Target {
+        status_check_rollup: Option<Rollup>,
+    }
+    #[derive(Deserialize)]
+    struct Rollup {
+        state: String,
     }
     #[derive(Deserialize)]
     struct Blob {
@@ -376,7 +407,15 @@ pub async fn repos() -> Result<Vec<Repo>, GhError> {
                 updated_at: n.updated_at,
                 is_private: n.is_private,
                 initialized: meta.is_some(),
+                status: meta.as_ref().map(|m| m.status),
                 cover: meta.and_then(|m| m.images.cover),
+                open_issues: n.open_issues.total_count,
+                closed_issues: n.closed_issues.total_count,
+                ci: n
+                    .default_branch_ref
+                    .and_then(|b| b.target)
+                    .and_then(|t| t.status_check_rollup)
+                    .map(|r| r.state),
             }
         }));
         if !page.page_info.has_next_page {
