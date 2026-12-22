@@ -35,8 +35,8 @@ async fn main() {
     axum::serve(listener, app).await.unwrap();
 }
 
-async fn repos() -> Result<Json<Vec<String>>, ApiError> {
-    Ok(Json(gh::repo_names().await?))
+async fn repos() -> Result<Json<Vec<gh::Repo>>, ApiError> {
+    Ok(Json(gh::repos().await?))
 }
 
 struct ApiError(GhError);
