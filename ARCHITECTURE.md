@@ -30,6 +30,7 @@ Non-goals for now: hosting it online, multi-user, a database.
 │                        │     ├─ meta.rs parses .project-metadata.mdx (front matter)
 │                        │     ├─ store.rs reads/writes projects.toml
 │                        │     ├─ activity.rs one query per project: commits, issues, PRs, releases
+│                        │     ├─ overview.rs one query for all selected projects: numbers, failing CI, recent activity
 │                        │     └─ ideas.rs    `idea` issues: create (gh issue create), list across projects
 └────────────────────────┴───────────────────────────────┘
                             │
@@ -85,7 +86,7 @@ Private repos can't use raw GitHub URLs from the browser, so the server fetches 
 
 ```
 Cargo.toml              # workspace
-crates/core/src/{lib,gh,meta,store,activity,ideas}.rs   # package `pop-core` ("core" would shadow Rust's built-in crate)
+crates/core/src/{lib,gh,meta,store,activity,overview,ideas}.rs   # package `pop-core` ("core" would shadow Rust's built-in crate)
 crates/server/src/main.rs
 crates/mcp/src/main.rs
 web/                    # Vite app (bun); `bun run build` → web/dist, served by the server
@@ -111,6 +112,7 @@ pinned = true           # optional, shows first
 | Route | Returns |
 |---|---|
 | `GET /api/repos` | All my repos + `initialized` flag, cover path, metadata `status`, open/closed issue counts and default-branch CI state |
+| `GET /api/overview` | Open issues, ideas, open PRs and commits in the last 7 days, in total and per selected project; projects with failing default-branch CI; the 15 latest commits, issues and PRs across them |
 | `POST /api/refresh` | Clears the GitHub cache (the Refresh button); responses built from GitHub data carry `x-synced-at` (Unix seconds of the oldest data used) |
 | `GET /api/projects` | Selected projects with summary stats |
 | `POST /api/projects` `{repo}` | Select (400 if not initialized) |

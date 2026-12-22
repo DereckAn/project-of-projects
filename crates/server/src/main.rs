@@ -11,6 +11,7 @@ use axum::{Json, Router};
 use pop_core::activity::{self, Activity, CommitDiff};
 use pop_core::gh::{self, GhError};
 use pop_core::ideas::{self, Idea};
+use pop_core::overview::{self, Overview};
 use pop_core::store::{self, StoreError};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -47,6 +48,7 @@ async fn main() {
     let app = Router::new()
         .route("/api/me", get(me))
         .route("/api/refresh", axum::routing::post(refresh))
+        .route("/api/overview", get(get_overview))
         .route("/api/repos", get(repos))
         .route("/api/projects", get(list_projects).post(select_project))
         .route(
@@ -124,10 +126,25 @@ async fn repos(Query(r): Query<Refresh>) -> Result<Json<Vec<gh::Repo>>, ApiError
     Ok(Json(gh::repos().await?))
 }
 
-async fn list_projects(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
+/// The selected projects, pinned first; otherwise in the order they were selected.
+fn ordered_projects(s: &AppState) -> Result<Vec<store::Project>, StoreError> {
     let mut projects = store::load(&s.store)?;
-    // Pinned first; otherwise the order they were selected in.
     projects.sort_by_key(|p| !p.pinned);
+    Ok(projects)
+}
+
+/// Numbers, failing CI and recent activity across the selected projects.
+async fn get_overview(
+    State(s): State<Shared>,
+    Query(r): Query<Refresh>,
+) -> Result<Json<Overview>, ApiError> {
+    r.apply();
+    let repos: Vec<String> = ordered_projects(&s)?.into_iter().map(|p| p.repo).collect();
+    Ok(Json(overview::overview(&repos).await?))
+}
+
+async fn list_projects(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
+    let projects = ordered_projects(&s)?;
     // `added` is a TOML date; send it as "YYYY-MM-DD".
     let list: Vec<Value> = projects
         .iter()

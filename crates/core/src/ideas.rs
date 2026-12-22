@@ -1,7 +1,7 @@
 //! Ideas are open GitHub issues labeled `idea` in a project's repo.
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::Map;
 
 use crate::gh::{self, GhError};
 
@@ -74,12 +74,6 @@ async fn ensure_label(repo: &str) -> Result<(), GhError> {
 
 /// Open ideas across `repos`, newest first, from one GraphQL query (one alias per repo).
 pub async fn list(repos: &[String]) -> Result<Vec<Idea>, GhError> {
-    if repos.is_empty() {
-        return Ok(Vec::new());
-    }
-    let (query, vars) = list_query(repos)?;
-    let data: Map<String, Value> = gh::graphql(&query, Value::Object(vars)).await?;
-
     #[derive(Deserialize)]
     struct Repo {
         #[serde(rename = "nameWithOwner")]
@@ -107,10 +101,15 @@ pub async fn list(repos: &[String]) -> Result<Vec<Idea>, GhError> {
         avatar_url: String,
     }
 
+    let fields = format!(
+        "nameWithOwner issues(labels: [\"{LABEL}\"], states: OPEN, first: 50, \
+         orderBy: {{field: CREATED_AT, direction: DESC}}) \
+         {{ nodes {{ number title body url createdAt author {{ login avatarUrl }} }} }}"
+    );
+    let data: Vec<Repo> = gh::per_repo(repos, "", &fields, Map::new()).await?;
+
     let mut ideas = Vec::new();
-    for value in data.into_values() {
-        let repo: Repo = serde_json::from_value(value)
-            .map_err(|e| GhError::Other(format!("unexpected data: {e}")))?;
+    for repo in data {
         ideas.extend(repo.issues.nodes.into_iter().map(|n| Idea {
             repo: repo.name_with_owner.clone(),
             number: n.number,
@@ -124,43 +123,4 @@ pub async fn list(repos: &[String]) -> Result<Vec<Idea>, GhError> {
     }
     ideas.sort_by(|a, b| b.created_at.cmp(&a.created_at));
     Ok(ideas)
-}
-
-/// `query($o0: String!, $n0: String!, ...) { r0: repository(owner: $o0, name: $n0) {...} ... }`
-/// with the names passed as variables, never spliced into the query text.
-fn list_query(repos: &[String]) -> Result<(String, Map<String, Value>), GhError> {
-    let mut params = Vec::new();
-    let mut fields = Vec::new();
-    let mut vars = Map::new();
-    for (i, repo) in repos.iter().enumerate() {
-        let (owner, name) = repo
-            .split_once('/')
-            .ok_or_else(|| GhError::Other(format!("`{repo}` is not owner/name")))?;
-        params.push(format!("$o{i}: String!, $n{i}: String!"));
-        fields.push(format!(
-            "r{i}: repository(owner: $o{i}, name: $n{i}) {{ nameWithOwner \
-             issues(labels: [\"{LABEL}\"], states: OPEN, first: 50, \
-             orderBy: {{field: CREATED_AT, direction: DESC}}) \
-             {{ nodes {{ number title body url createdAt author {{ login avatarUrl }} }} }} }}"
-        ));
-        vars.insert(format!("o{i}"), owner.into());
-        vars.insert(format!("n{i}"), name.into());
-    }
-    let query = format!("query({}) {{ {} }}", params.join(", "), fields.join(" "));
-    Ok((query, vars))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn query_uses_variables_per_repo() {
-        let (q, vars) = list_query(&["me/a".into(), "me/b".into()]).unwrap();
-        assert!(q.starts_with("query($o0: String!, $n0: String!, $o1: String!, $n1: String!)"));
-        assert!(q.contains("r1: repository(owner: $o1, name: $n1)"));
-        assert_eq!(vars["o1"], "me");
-        assert_eq!(vars["n1"], "b");
-        assert!(list_query(&["bad".into()]).is_err());
-    }
 }
