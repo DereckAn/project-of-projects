@@ -200,16 +200,7 @@ fn image_type(path: &str) -> Option<&'static str> {
     {
         return None;
     }
-    let ext = path.rsplit_once('.')?.1.to_ascii_lowercase();
-    Some(match ext.as_str() {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "webp" => "image/webp",
-        "gif" => "image/gif",
-        "avif" => "image/avif",
-        "svg" => "image/svg+xml",
-        _ => return None,
-    })
+    activity::image_mime(path)
 }
 
 fn repo_name(repo: &str) -> &str {
