@@ -1,0 +1,341 @@
+//! The dashboard home: numbers per selected project, failing CI and recent activity.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::activity::Person;
+use crate::gh::{self, GhError};
+use crate::ideas;
+
+/// How many activity entries to return, and to ask each repo for.
+const RECENT: usize = 15;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Overview {
+    pub totals: Numbers,
+    /// In the order the repos were passed.
+    pub projects: Vec<ProjectNumbers>,
+    /// `owner/name` of the projects whose default branch has failing checks.
+    pub failing_ci: Vec<String>,
+    /// Across all the projects, newest first.
+    pub activity: Vec<Event>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Numbers {
+    /// All open issues, ideas included.
+    pub open_issues: u32,
+    pub open_ideas: u32,
+    pub open_pull_requests: u32,
+    /// Commits on the default branch in the last 7 days.
+    pub commits_this_week: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectNumbers {
+    /// `owner/name`.
+    pub repo: String,
+    /// Checks on the default branch's last commit, as in [`gh::Repo::ci`].
+    pub ci: Option<String>,
+    #[serde(flatten)]
+    pub numbers: Numbers,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EventKind {
+    Commit,
+    IssueOpened,
+    IssueClosed,
+    PrOpened,
+    PrMerged,
+    PrClosed,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Event {
+    /// `owner/name`.
+    pub repo: String,
+    pub kind: EventKind,
+    /// Commit headline, or issue / PR title.
+    pub title: String,
+    /// Issue or PR number; None for commits.
+    pub number: Option<u32>,
+    /// Commit SHA; None for issues and PRs.
+    pub oid: Option<String>,
+    pub url: String,
+    /// ISO 8601, when it happened.
+    pub at: String,
+    /// Who wrote the commit, issue or PR (not who closed or merged it).
+    pub author: Option<String>,
+    pub author_avatar: Option<String>,
+}
+
+/// The overview of `repos` (`owner/name`), from one GraphQL query.
+pub async fn overview(repos: &[String]) -> Result<Overview, GhError> {
+    let fields = format!(
+        "issues(states: OPEN) {{ totalCount }} \
+         ideas: issues(labels: [\"{}\"], states: OPEN) {{ totalCount }} \
+         pullRequests(states: OPEN) {{ totalCount }} \
+         defaultBranchRef {{ target {{ ... on Commit {{ \
+           statusCheckRollup {{ state }} \
+           week: history(since: $since) {{ totalCount }} \
+           history(first: {RECENT}) {{ nodes {{ \
+             oid messageHeadline committedDate url parents {{ totalCount }} \
+             author {{ name avatarUrl user {{ login avatarUrl }} }} }} }} }} }} }} \
+         recentIssues: issues(first: {RECENT}, orderBy: {{field: UPDATED_AT, direction: DESC}}) \
+           {{ nodes {{ number title url createdAt closedAt author {{ login avatarUrl }} }} }} \
+         recentPrs: pullRequests(first: {RECENT}, orderBy: {{field: UPDATED_AT, direction: DESC}}) \
+           {{ nodes {{ number title url createdAt closedAt mergedAt author {{ login avatarUrl }} }} }}",
+        ideas::LABEL
+    );
+    // Midnight, so the query (the cache key) stays the same all day.
+    let since = (chrono::Local::now() - chrono::TimeDelta::days(7))
+        .format("%Y-%m-%dT00:00:00%:z")
+        .to_string();
+    let vars = Map::from_iter([("since".to_string(), Value::from(since))]);
+    let raw: Vec<Repository> = gh::per_repo(repos, "$since: GitTimestamp!", &fields, vars).await?;
+    Ok(build(repos, raw))
+}
+
+fn build(repos: &[String], raw: Vec<Repository>) -> Overview {
+    let mut out = Overview {
+        totals: Numbers::default(),
+        projects: Vec::new(),
+        failing_ci: Vec::new(),
+        activity: Vec::new(),
+    };
+    for (repo, r) in repos.iter().zip(raw) {
+        // An empty repo has no default branch.
+        let target = r.default_branch_ref.map(|b| b.target).unwrap_or_default();
+        let numbers = Numbers {
+            open_issues: r.issues.total_count,
+            open_ideas: r.ideas.total_count,
+            open_pull_requests: r.pull_requests.total_count,
+            commits_this_week: target.week.map_or(0, |w| w.total_count),
+        };
+        out.totals.open_issues += numbers.open_issues;
+        out.totals.open_ideas += numbers.open_ideas;
+        out.totals.open_pull_requests += numbers.open_pull_requests;
+        out.totals.commits_this_week += numbers.commits_this_week;
+
+        let ci = target.status_check_rollup.map(|r| r.state);
+        if matches!(ci.as_deref(), Some("FAILURE" | "ERROR")) {
+            out.failing_ci.push(repo.clone());
+        }
+        out.projects.push(ProjectNumbers {
+            repo: repo.clone(),
+            ci,
+            numbers,
+        });
+
+        let commits = target.history.map(|h| h.nodes).unwrap_or_default();
+        out.activity.extend(
+            commits
+                .into_iter()
+                // A merge commit repeats its PR's "merged" entry.
+                .filter(|c| c.parents.total_count < 2)
+                .map(|c| c.into_event(repo)),
+        );
+        let items = r.recent_issues.nodes.into_iter().map(|i| (i, false));
+        let prs = r.recent_prs.nodes.into_iter().map(|p| (p, true));
+        out.activity
+            .extend(items.chain(prs).map(|(i, is_pr)| i.into_event(repo, is_pr)));
+    }
+    // GitHub's timestamps are all UTC in one format, so they sort as text.
+    out.activity.sort_by(|a, b| b.at.cmp(&a.at));
+    out.activity.truncate(RECENT);
+    out
+}
+
+// The query's response shape.
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Repository {
+    issues: Count,
+    ideas: Count,
+    pull_requests: Count,
+    default_branch_ref: Option<BranchRef>,
+    recent_issues: Nodes<Item>,
+    recent_prs: Nodes<Item>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Count {
+    total_count: u32,
+}
+
+#[derive(Deserialize)]
+struct Nodes<T> {
+    nodes: Vec<T>,
+}
+
+#[derive(Deserialize)]
+struct BranchRef {
+    target: Target,
+}
+
+/// All absent if the branch points at something other than a commit.
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Target {
+    status_check_rollup: Option<Rollup>,
+    week: Option<Count>,
+    history: Option<Nodes<Commit>>,
+}
+
+#[derive(Deserialize)]
+struct Rollup {
+    state: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Commit {
+    oid: String,
+    message_headline: String,
+    committed_date: String,
+    url: String,
+    parents: Count,
+    author: Option<GitActor>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GitActor {
+    name: Option<String>,
+    avatar_url: Option<String>,
+    user: Option<Person>,
+}
+
+/// An issue or a PR.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Item {
+    number: u32,
+    title: String,
+    url: String,
+    created_at: String,
+    closed_at: Option<String>,
+    /// PRs only.
+    merged_at: Option<String>,
+    author: Option<Person>,
+}
+
+impl Commit {
+    fn into_event(self, repo: &str) -> Event {
+        // The GitHub account when the commit email maps to one, else the git author.
+        let (author, author_avatar) = match self.author {
+            Some(GitActor { user: Some(u), .. }) => (Some(u.login), Some(u.avatar_url)),
+            Some(a) => (a.name, a.avatar_url),
+            None => (None, None),
+        };
+        Event {
+            repo: repo.to_string(),
+            kind: EventKind::Commit,
+            title: self.message_headline,
+            number: None,
+            oid: Some(self.oid),
+            url: self.url,
+            at: self.committed_date,
+            author,
+            author_avatar,
+        }
+    }
+}
+
+impl Item {
+    /// The latest thing that happened to it: merged, closed or opened.
+    fn into_event(self, repo: &str, is_pr: bool) -> Event {
+        let (kind, at) = match (self.merged_at, self.closed_at) {
+            (Some(at), _) => (EventKind::PrMerged, at),
+            (None, Some(at)) if is_pr => (EventKind::PrClosed, at),
+            (None, Some(at)) => (EventKind::IssueClosed, at),
+            (None, None) if is_pr => (EventKind::PrOpened, self.created_at),
+            (None, None) => (EventKind::IssueOpened, self.created_at),
+        };
+        Event {
+            repo: repo.to_string(),
+            kind,
+            title: self.title,
+            number: Some(self.number),
+            oid: None,
+            url: self.url,
+            at,
+            author_avatar: self.author.as_ref().map(|a| a.avatar_url.clone()),
+            author: self.author.map(|a| a.login),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn totals_failing_ci_and_activity_order() {
+        let app = json!({
+            "issues": { "totalCount": 5 }, "ideas": { "totalCount": 2 },
+            "pullRequests": { "totalCount": 1 },
+            "defaultBranchRef": { "target": {
+                "statusCheckRollup": { "state": "FAILURE" },
+                "week": { "totalCount": 4 },
+                "history": { "nodes": [
+                    { "oid": "m", "messageHeadline": "Merge pull request #2", "url": "u",
+                      "committedDate": "2026-12-20T10:00:00Z", "parents": { "totalCount": 2 }, "author": null },
+                    { "oid": "c", "messageHeadline": "fix", "url": "u",
+                      "committedDate": "2026-12-19T10:00:00Z", "parents": { "totalCount": 1 },
+                      "author": { "name": "Git Name", "avatarUrl": "https://g/x", "user": null } }
+                ] }
+            } },
+            "recentIssues": { "nodes": [
+                { "number": 1, "title": "bug", "url": "u", "author": null,
+                  "createdAt": "2026-12-01T10:00:00Z", "closedAt": "2026-12-21T10:00:00Z" }
+            ] },
+            "recentPrs": { "nodes": [
+                { "number": 2, "title": "pr", "url": "u", "author": { "login": "me", "avatarUrl": "a" },
+                  "createdAt": "2026-12-18T10:00:00Z", "closedAt": "2026-12-20T10:00:00Z",
+                  "mergedAt": "2026-12-20T10:00:00Z" },
+                { "number": 3, "title": "open", "url": "u", "author": null,
+                  "createdAt": "2026-12-17T10:00:00Z", "closedAt": null, "mergedAt": null }
+            ] }
+        });
+        let empty = json!({
+            "issues": { "totalCount": 1 }, "ideas": { "totalCount": 0 },
+            "pullRequests": { "totalCount": 0 }, "defaultBranchRef": null,
+            "recentIssues": { "nodes": [] }, "recentPrs": { "nodes": [] }
+        });
+        let raw = serde_json::from_value(json!([app, empty])).unwrap();
+        let o = build(&["me/app".into(), "me/empty".into()], raw);
+
+        let totals = Numbers {
+            open_issues: 6,
+            open_ideas: 2,
+            open_pull_requests: 1,
+            commits_this_week: 4,
+        };
+        assert_eq!(o.totals, totals);
+        assert_eq!(o.failing_ci, ["me/app"]);
+        assert_eq!(o.projects[1].repo, "me/empty");
+        assert_eq!(o.projects[1].ci, None);
+        let kinds: Vec<_> = o.activity.iter().map(|e| e.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                EventKind::IssueClosed,
+                EventKind::PrMerged,
+                EventKind::Commit,
+                EventKind::PrOpened
+            ]
+        );
+        assert_eq!(o.activity[2].author.as_deref(), Some("Git Name"));
+    }
+}

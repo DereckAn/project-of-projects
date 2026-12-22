@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
@@ -133,6 +133,60 @@ pub async fn graphql<T: DeserializeOwned>(query: &str, vars: Value) -> Result<T,
         }
     };
     serde_json::from_value(data).map_err(|e| GhError::Other(format!("unexpected data: {e}")))
+}
+
+/// Reads the same `fields` of every repo (`owner/name`) in one cached GraphQL query, in
+/// the order given. `params` and `vars` declare and fill any variables `fields` uses.
+pub(crate) async fn per_repo<T: DeserializeOwned>(
+    repos: &[String],
+    params: &str,
+    fields: &str,
+    vars: Map<String, Value>,
+) -> Result<Vec<T>, GhError> {
+    if repos.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (query, vars) = per_repo_query(repos, params, fields, vars)?;
+    let mut data: Map<String, Value> = graphql(&query, Value::Object(vars)).await?;
+    (0..repos.len())
+        .map(|i| {
+            let value = data.remove(&format!("r{i}")).unwrap_or_default();
+            serde_json::from_value(value)
+                .map_err(|e| GhError::Other(format!("unexpected data: {e}")))
+        })
+        .collect()
+}
+
+/// `query($o0: String!, $n0: String!, ...) { r0: repository(owner: $o0, name: $n0) {...} ... }`
+/// with the names passed as variables, never spliced into the query text.
+fn per_repo_query(
+    repos: &[String],
+    params: &str,
+    fields: &str,
+    mut vars: Map<String, Value>,
+) -> Result<(String, Map<String, Value>), GhError> {
+    let mut all_params = Vec::new();
+    let mut aliases = Vec::new();
+    for (i, repo) in repos.iter().enumerate() {
+        let (owner, name) = repo
+            .split_once('/')
+            .ok_or_else(|| GhError::Other(format!("`{repo}` is not owner/name")))?;
+        all_params.push(format!("$o{i}: String!, $n{i}: String!"));
+        aliases.push(format!(
+            "r{i}: repository(owner: $o{i}, name: $n{i}) {{ {fields} }}"
+        ));
+        vars.insert(format!("o{i}"), owner.into());
+        vars.insert(format!("n{i}"), name.into());
+    }
+    if !params.is_empty() {
+        all_params.push(params.to_string());
+    }
+    let query = format!(
+        "query({}) {{ {} }}",
+        all_params.join(", "),
+        aliases.join(" ")
+    );
+    Ok((query, vars))
 }
 
 /// Drops every cached response, so the next calls go to GitHub (the Refresh button).
@@ -497,6 +551,19 @@ mod tests {
 
         cache.clear();
         assert!(cache.get("r", t0 + Duration::from_secs(61)).is_none());
+    }
+
+    #[test]
+    fn per_repo_query_uses_variables() {
+        let repos = ["me/a".into(), "me/b".into()];
+        let (q, vars) = per_repo_query(&repos, "$x: Int!", "url", Map::new()).unwrap();
+        assert!(q.starts_with(
+            "query($o0: String!, $n0: String!, $o1: String!, $n1: String!, $x: Int!)"
+        ));
+        assert!(q.contains("r1: repository(owner: $o1, name: $n1) { url }"));
+        assert_eq!(vars["o1"], "me");
+        assert_eq!(vars["n1"], "b");
+        assert!(per_repo_query(&["bad".into()], "", "url", Map::new()).is_err());
     }
 
     #[test]
