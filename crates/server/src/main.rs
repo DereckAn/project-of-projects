@@ -6,8 +6,9 @@ use std::sync::{Arc, Mutex};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get};
+use axum::routing::get;
 use axum::{Json, Router};
+use pop_core::activity::{self, Activity};
 use pop_core::gh::{self, GhError};
 use pop_core::store::{self, StoreError};
 use serde::Deserialize;
@@ -45,7 +46,10 @@ async fn main() {
     let app = Router::new()
         .route("/api/repos", get(repos))
         .route("/api/projects", get(list_projects).post(select_project))
-        .route("/api/projects/{owner}/{repo}", delete(unselect_project))
+        .route(
+            "/api/projects/{owner}/{repo}",
+            get(project_activity).delete(unselect_project),
+        )
         .with_state(state)
         .fallback_service(web);
 
@@ -122,6 +126,12 @@ async fn unselect_project(
     }
 }
 
+async fn project_activity(
+    Path((owner, repo)): Path<(String, String)>,
+) -> Result<Json<Activity>, ApiError> {
+    Ok(Json(activity::activity(&format!("{owner}/{repo}")).await?))
+}
+
 fn repo_name(repo: &str) -> &str {
     repo.rsplit('/').next().unwrap_or(repo)
 }
@@ -130,7 +140,14 @@ struct ApiError(StatusCode, String);
 
 impl From<GhError> for ApiError {
     fn from(e: GhError) -> Self {
-        Self(StatusCode::BAD_GATEWAY, e.to_string())
+        let not_found = matches!(&e, GhError::GraphQl(msgs)
+            if msgs.iter().any(|m| m.starts_with("Could not resolve to a Repository")));
+        let status = if not_found {
+            StatusCode::NOT_FOUND
+        } else {
+            StatusCode::BAD_GATEWAY
+        };
+        Self(status, e.to_string())
     }
 }
 
