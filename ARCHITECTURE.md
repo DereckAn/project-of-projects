@@ -110,7 +110,7 @@ pinned = true           # optional, shows first
 
 | Route | Returns |
 |---|---|
-| `GET /api/repos` | All my repos + `initialized` flag + cover path |
+| `GET /api/repos` | All my repos + `initialized` flag, cover path, metadata `status`, open/closed issue counts and default-branch CI state |
 | `POST /api/refresh` | Clears the GitHub cache (the Refresh button); responses built from GitHub data carry `x-synced-at` (Unix seconds of the oldest data used) |
 | `GET /api/projects` | Selected projects with summary stats |
 | `POST /api/projects` `{repo}` | Select (400 if not initialized) |
