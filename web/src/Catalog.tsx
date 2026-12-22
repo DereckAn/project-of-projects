@@ -146,7 +146,11 @@ function Card({ repo, selected }: { repo: Repo; selected: boolean }) {
       </div>
       <div className="flex flex-1 flex-col gap-2 p-4">
         <div className="flex items-start justify-between gap-2">
-          <h2 className="font-medium break-all">{name}</h2>
+          <h2 className="font-medium break-all">
+            <a href={`/projects/${repo.nameWithOwner}`} className="hover:underline">
+              {name}
+            </a>
+          </h2>
           <span
             className={`shrink-0 rounded px-2 py-0.5 text-xs ${
               repo.initialized ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'
