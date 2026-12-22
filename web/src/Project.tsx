@@ -1,5 +1,15 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { CircleDot, ExternalLink, GitPullRequest, Lightbulb, Lock, RefreshCw, Tag } from 'lucide-react'
 import { useState } from 'react'
+
+import { AppShell, Notice, ProjectChip, StatCard } from '@/components/app-shell'
+import { Badge } from '@/components/ui/badge'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { repoName } from '@/lib/project'
+import { cn } from '@/lib/utils'
 
 import { getJson } from './api'
 import { IdeaForm } from './Ideas'
@@ -76,8 +86,6 @@ type Release = {
   isDraft: boolean
 }
 
-type Tab = 'commits' | 'ideas' | 'issues' | 'prs' | 'releases' | 'images'
-
 const date = (iso: string) => new Date(iso).toLocaleDateString()
 
 export default function ProjectPage({ repo }: { repo: string }) {
@@ -86,7 +94,6 @@ export default function ProjectPage({ repo }: { repo: string }) {
     queryKey: ['activity', repo],
     queryFn: () => getJson<Activity>(`/api/projects/${repo}`),
   })
-  const [tab, setTab] = useState<Tab>('commits')
   const [refreshing, setRefreshing] = useState(false)
 
   async function refresh() {
@@ -102,31 +109,40 @@ export default function ProjectPage({ repo }: { repo: string }) {
   }
 
   return (
-    <main className="mx-auto max-w-6xl p-8 font-sans">
-      <div className="flex items-center justify-between">
-        <a href="/" className="text-sm text-gray-500 hover:underline">
-          ← All projects
-        </a>
-        <button
-          onClick={refresh}
-          disabled={refreshing}
-          className="rounded border border-gray-300 px-3 py-1 text-sm text-gray-700 hover:bg-gray-100 disabled:opacity-40"
-        >
-          {refreshing ? 'Refreshing…' : 'Refresh'}
-        </button>
-      </div>
-      {activity.isPending && <p className="mt-6 text-gray-500">Loading {repo}…</p>}
-      {activity.isError && (
-        <p className="mt-6 whitespace-pre-wrap text-red-600">{activity.error.message}</p>
+    <AppShell
+      title={
+        <span className="text-muted-foreground">
+          <a href="/" className="hover:text-foreground">
+            Projects
+          </a>{' '}
+          / <span className="text-foreground">{repoName(repo)}</span>
+        </span>
+      }
+      actions={
+        <Button variant="outline" size="sm" onClick={refresh} disabled={refreshing}>
+          <RefreshCw className={cn(refreshing && 'animate-spin')} />
+          {refreshing ? 'Refreshing' : 'Refresh'}
+        </Button>
+      }
+    >
+      {activity.isPending && (
+        <div className="flex flex-col gap-3">
+          <Skeleton className="h-8 w-64" />
+          <Skeleton className="h-4 w-96" />
+          <Skeleton className="mt-6 h-64 w-full rounded-xl" />
+        </div>
       )}
-      {activity.data && <Body a={activity.data} tab={tab} setTab={setTab} />}
-    </main>
+      {activity.isError && (
+        <Notice tone="error">{activity.error.message}</Notice>
+      )}
+      {activity.data && <Body a={activity.data} />}
+    </AppShell>
   )
 }
 
-function Body({ a, tab, setTab }: { a: Activity; tab: Tab; setTab: (t: Tab) => void }) {
+function Body({ a }: { a: Activity }) {
   const m = a.metadata
-  const tabs: [Tab, string, number][] = [
+  const tabs: [string, string, number][] = [
     ['commits', 'Commits', a.commits.length],
     ['ideas', 'Ideas', a.openIdeaCount],
     ['issues', 'Issues', a.openIssueCount - a.openIdeaCount],
@@ -137,62 +153,85 @@ function Body({ a, tab, setTab }: { a: Activity; tab: Tab; setTab: (t: Tab) => v
 
   return (
     <>
-      <header className="mt-4 mb-6">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-2xl font-semibold">{m?.title ?? a.nameWithOwner.split('/')[1]}</h1>
-          {m && <Badge>{m.status}</Badge>}
-          {m && <Badge>{m.type}</Badge>}
-          {a.isPrivate && <Badge>private</Badge>}
-        </div>
-        {a.description && <p className="mt-1 text-gray-600">{a.description}</p>}
-        {m && (
-          <p className="mt-2 flex flex-wrap gap-1.5">
-            <span className="text-sm text-gray-500">{m.category} ·</span>
-            {m.technologies.map((t) => (
-              <span key={t} className="rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-700">
-                {t}
-              </span>
-            ))}
-          </p>
-        )}
-        {a.metadataError && <p className="mt-2 text-sm text-amber-700">{a.metadataError}</p>}
-        <p className="mt-3 flex gap-4 text-sm">
-          <a href={a.url} target="_blank" rel="noreferrer" className="text-gray-700 hover:underline">
-            {a.nameWithOwner} on GitHub ↗
-          </a>
-          {m?.demo && (
-            <a href={m.demo} target="_blank" rel="noreferrer" className="text-gray-700 hover:underline">
-              Demo ↗
-            </a>
+      <header className="mb-6 flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <ProjectChip repo={a.nameWithOwner} className="h-10 w-12 text-xs" />
+          <h1 className="text-3xl font-semibold tracking-tight">{m?.title ?? repoName(a.nameWithOwner)}</h1>
+          {m && <Badge variant="secondary">{m.status}</Badge>}
+          {m && <Badge variant="outline">{m.type}</Badge>}
+          {a.isPrivate && (
+            <Badge variant="outline">
+              <Lock /> private
+            </Badge>
           )}
-        </p>
+        </div>
+        {a.description && <p className="text-muted-foreground">{a.description}</p>}
+        {m && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-sm text-muted-foreground">{m.category}</span>
+            {m.technologies.map((t) => (
+              <Badge key={t} variant="secondary" className="font-normal">
+                {t}
+              </Badge>
+            ))}
+          </div>
+        )}
+        {a.metadataError && <p className="text-sm text-amber-400">{a.metadataError}</p>}
+        <div className="mt-1 flex gap-2">
+          <ExternalButton href={a.url}>{a.nameWithOwner}</ExternalButton>
+          {m?.demo && <ExternalButton href={m.demo}>Demo</ExternalButton>}
+        </div>
       </header>
 
-      <div role="tablist" className="mb-4 flex gap-1 border-b border-gray-200">
-        {tabs.map(([key, label, count]) => (
-          <button
-            key={key}
-            role="tab"
-            aria-selected={tab === key}
-            onClick={() => setTab(key)}
-            className={`-mb-px border-b-2 px-3 py-2 text-sm ${
-              tab === key
-                ? 'border-gray-900 font-medium text-gray-900'
-                : 'border-transparent text-gray-500 hover:text-gray-800'
-            }`}
-          >
-            {label} <span className="opacity-60">{count}</span>
-          </button>
-        ))}
+      <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard icon={Lightbulb} label="Ideas" value={a.openIdeaCount} hint="open" />
+        <StatCard icon={CircleDot} label="Issues" value={a.openIssueCount - a.openIdeaCount} hint="open, without ideas" />
+        <StatCard icon={GitPullRequest} label="Pull requests" value={a.openPullRequestCount} hint="open" />
+        <StatCard
+          icon={Tag}
+          label="Releases"
+          value={a.releaseCount}
+          hint={a.releases[0] ? `latest ${a.releases[0].tagName}` : 'none yet'}
+        />
       </div>
 
-      {tab === 'commits' && <Commits a={a} />}
-      {tab === 'ideas' && <Ideas a={a} />}
-      {tab === 'issues' && <Issues a={a} />}
-      {tab === 'prs' && <PullRequests a={a} />}
-      {tab === 'releases' && <Releases a={a} />}
-      {tab === 'images' && <Images a={a} />}
+      <Tabs defaultValue="commits" className="rounded-xl bg-muted/30 p-2 ring-1 ring-foreground/10">
+        <TabsList variant="line" aria-label="Project activity" className="mb-1 px-2">
+          {tabs.map(([value, label, count]) => (
+            <TabsTrigger key={value} value={value}>
+              {label}
+              <span className="text-muted-foreground tabular-nums">{count}</span>
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        <TabsContent value="commits">
+          <Commits a={a} />
+        </TabsContent>
+        <TabsContent value="ideas">
+          <Ideas a={a} />
+        </TabsContent>
+        <TabsContent value="issues">
+          <Issues a={a} />
+        </TabsContent>
+        <TabsContent value="prs">
+          <PullRequests a={a} />
+        </TabsContent>
+        <TabsContent value="releases">
+          <Releases a={a} />
+        </TabsContent>
+        <TabsContent value="images">
+          <Images a={a} />
+        </TabsContent>
+      </Tabs>
     </>
+  )
+}
+
+function ExternalButton({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <a href={href} target="_blank" rel="noreferrer" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+      {children} <ExternalLink />
+    </a>
   )
 }
 
@@ -202,16 +241,13 @@ function Commits({ a }: { a: Activity }) {
     <List more={`${a.url}/commits`} moreLabel="Full history on GitHub">
       {a.commits.map((c) => (
         <Row key={c.oid}>
-          <a href={`/projects/${a.nameWithOwner}/commits/${c.oid}`} className="flex-1 hover:underline">
+          <a href={`/projects/${a.nameWithOwner}/commits/${c.oid}`} className="min-w-0 flex-1 truncate hover:underline">
             {c.headline}
           </a>
           <Meta>
-            <code>{c.oid.slice(0, 7)}</code> · {c.author ?? 'unknown'} · {date(c.committedDate)}
+            <code className="font-mono">{c.oid.slice(0, 7)}</code> · {c.author ?? 'unknown'} · {date(c.committedDate)}
           </Meta>
-          <span className="w-24 shrink-0 text-right font-mono text-xs">
-            <span className="text-green-700">+{c.additions}</span>{' '}
-            <span className="text-red-700">−{c.deletions}</span>
-          </span>
+          <Stat add={c.additions} del={c.deletions} />
         </Row>
       ))}
     </List>
@@ -220,30 +256,28 @@ function Commits({ a }: { a: Activity }) {
 
 function Ideas({ a }: { a: Activity }) {
   return (
-    <>
+    <div className="flex flex-col gap-4">
       <IdeaForm repo={a.nameWithOwner} />
       {a.ideas.length === 0 ? (
         <Empty>No ideas yet.</Empty>
       ) : (
         <IssueList
-          a={a}
           items={a.ideas}
           total={a.openIdeaCount}
           more={`${a.url}/issues?q=is%3Aissue+is%3Aopen+label%3Aidea`}
           moreLabel="All ideas on GitHub"
         />
       )}
-    </>
+    </div>
   )
 }
 
-/// Open issues other than ideas (those have their own tab).
+/** Open issues other than ideas (those have their own tab). */
 function Issues({ a }: { a: Activity }) {
   const issues = a.issues.filter((i) => !i.labels.some((l) => l.name === 'idea'))
   if (issues.length === 0) return <Empty>No open issues.</Empty>
   return (
     <IssueList
-      a={a}
       items={issues}
       total={a.openIssueCount - a.openIdeaCount}
       more={`${a.url}/issues`}
@@ -258,7 +292,6 @@ function IssueList({
   more,
   moreLabel,
 }: {
-  a: Activity
   items: Issue[]
   total: number
   more: string
@@ -268,18 +301,15 @@ function IssueList({
     <List more={more} moreLabel={moreLabel} shown={items.length} total={total}>
       {items.map((i) => (
         <Row key={i.number}>
-          <span className="flex flex-1 flex-wrap items-center gap-1.5">
-            <External href={i.url}>
-              #{i.number} {i.title}
-            </External>
+          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+            <CircleDot className="size-4 shrink-0 text-emerald-400" />
+            <span className="w-12 shrink-0 font-mono text-xs text-muted-foreground">#{i.number}</span>
+            <External href={i.url}>{i.title}</External>
             {i.labels.map((l) => (
-              <span
-                key={l.name}
-                className="rounded-full border px-2 text-xs"
-                style={{ borderColor: `#${l.color}`, backgroundColor: `#${l.color}22` }}
-              >
+              <Badge key={l.name} variant="outline" className="rounded-full font-normal text-muted-foreground">
+                <span className="size-1.5 rounded-full" style={{ backgroundColor: `#${l.color}` }} />
                 {l.name}
-              </span>
+              </Badge>
             ))}
           </span>
           <Meta>
@@ -292,10 +322,10 @@ function IssueList({
 }
 
 const CHECK_STYLE: Record<string, string> = {
-  SUCCESS: 'bg-green-100 text-green-800',
-  FAILURE: 'bg-red-100 text-red-800',
-  ERROR: 'bg-red-100 text-red-800',
-  PENDING: 'bg-amber-100 text-amber-800',
+  SUCCESS: 'bg-emerald-500/15 text-emerald-400',
+  FAILURE: 'bg-red-500/15 text-red-400',
+  ERROR: 'bg-red-500/15 text-red-400',
+  PENDING: 'bg-amber-500/15 text-amber-400',
 }
 
 function PullRequests({ a }: { a: Activity }) {
@@ -309,16 +339,18 @@ function PullRequests({ a }: { a: Activity }) {
     >
       {a.pullRequests.map((p) => (
         <Row key={p.number}>
-          <span className="flex flex-1 flex-wrap items-center gap-1.5">
-            <External href={p.url}>
-              #{p.number} {p.title}
-            </External>
-            {p.isDraft && <Badge>draft</Badge>}
-            {p.reviewDecision && <Badge>{p.reviewDecision.toLowerCase().replace('_', ' ')}</Badge>}
+          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+            <GitPullRequest className="size-4 shrink-0 text-emerald-400" />
+            <span className="w-12 shrink-0 font-mono text-xs text-muted-foreground">#{p.number}</span>
+            <External href={p.url}>{p.title}</External>
+            {p.isDraft && <Badge variant="outline">draft</Badge>}
+            {p.reviewDecision && (
+              <Badge variant="secondary">{p.reviewDecision.toLowerCase().replace('_', ' ')}</Badge>
+            )}
             {p.checks && (
-              <span className={`rounded px-2 py-0.5 text-xs ${CHECK_STYLE[p.checks] ?? 'bg-gray-100 text-gray-700'}`}>
+              <Badge className={CHECK_STYLE[p.checks] ?? 'bg-muted text-muted-foreground'}>
                 checks {p.checks.toLowerCase()}
-              </span>
+              </Badge>
             )}
           </span>
           <Meta>
@@ -336,11 +368,11 @@ function Releases({ a }: { a: Activity }) {
     <List more={`${a.url}/releases`} moreLabel="All releases on GitHub" shown={a.releases.length} total={a.releaseCount}>
       {a.releases.map((r) => (
         <Row key={r.tagName}>
-          <span className="flex flex-1 items-center gap-1.5">
+          <span className="flex min-w-0 flex-1 items-center gap-1.5">
             <External href={r.url}>{r.name || r.tagName}</External>
-            {r.name && r.name !== r.tagName && <code className="text-xs text-gray-500">{r.tagName}</code>}
-            {r.isPrerelease && <Badge>pre-release</Badge>}
-            {r.isDraft && <Badge>draft</Badge>}
+            {r.name && r.name !== r.tagName && <code className="font-mono text-xs text-muted-foreground">{r.tagName}</code>}
+            {r.isPrerelease && <Badge variant="outline">pre-release</Badge>}
+            {r.isDraft && <Badge variant="outline">draft</Badge>}
           </span>
           <Meta>{r.publishedAt ? date(r.publishedAt) : 'unpublished'}</Meta>
         </Row>
@@ -359,22 +391,17 @@ function Images({ a }: { a: Activity }) {
     <div className="flex flex-col gap-8">
       {a.progress.length > 0 && (
         <section>
-          <h2 className="mb-3 text-sm font-medium text-gray-700">Progress</h2>
-          <ol className="relative ml-2 border-l border-gray-200">
+          <h2 className="mb-3 text-sm font-medium text-muted-foreground">Progress</h2>
+          <ol className="relative ml-2 border-l">
             {a.progress.map((p) => (
               <li key={p.path} className="mb-6 ml-6">
-                <span className="absolute -left-1.5 mt-1.5 h-3 w-3 rounded-full border-2 border-white bg-gray-900" />
+                <span className="absolute -left-1.5 mt-1.5 size-3 rounded-full border-2 border-background bg-primary" />
                 <p className="text-sm">
-                  <time className="font-mono text-gray-500">{p.date}</time>{' '}
+                  <time className="font-mono text-muted-foreground">{p.date}</time>{' '}
                   <span className="font-medium">{p.title}</span>
                 </p>
                 <a href={img(a, p.path)} target="_blank" rel="noreferrer">
-                  <img
-                    src={img(a, p.path)}
-                    alt={p.title}
-                    loading="lazy"
-                    className="mt-2 max-h-80 rounded-lg border border-gray-200"
-                  />
+                  <img src={img(a, p.path)} alt={p.title} loading="lazy" className="mt-2 max-h-80 rounded-lg ring-1 ring-foreground/10" />
                 </a>
               </li>
             ))}
@@ -383,7 +410,7 @@ function Images({ a }: { a: Activity }) {
       )}
       {a.images.length > 0 && (
         <section>
-          <h2 className="mb-3 text-sm font-medium text-gray-700">Gallery</h2>
+          <h2 className="mb-3 text-sm font-medium text-muted-foreground">Gallery</h2>
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {a.images.map((path) => (
               <li key={path}>
@@ -392,7 +419,7 @@ function Images({ a }: { a: Activity }) {
                     src={img(a, path)}
                     alt={path.split('/').pop()}
                     loading="lazy"
-                    className="aspect-video w-full rounded-lg border border-gray-200 bg-gray-100 object-cover"
+                    className="aspect-video w-full rounded-lg bg-muted object-cover ring-1 ring-foreground/10 transition hover:ring-foreground/30"
                   />
                 </a>
               </li>
@@ -418,15 +445,17 @@ function List({
   total?: number
 }) {
   return (
-    <>
-      <ul className="divide-y divide-gray-200 rounded-lg border border-gray-200">{children}</ul>
-      <p className="mt-3 text-sm text-gray-500">
+    <div className="flex flex-col gap-3">
+      <Card className="gap-0 py-0">
+        <ul className="divide-y">{children}</ul>
+      </Card>
+      <p className="text-sm text-muted-foreground">
         {shown !== undefined && total !== undefined && shown < total && `Showing ${shown} of ${total}. `}
-        <a href={more} target="_blank" rel="noreferrer" className="hover:underline">
-          {moreLabel} ↗
+        <a href={more} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-foreground">
+          {moreLabel} <ExternalLink className="size-3.5" />
         </a>
       </p>
-    </>
+    </div>
   )
 }
 
@@ -435,7 +464,15 @@ function Row({ children }: { children: React.ReactNode }) {
 }
 
 function Meta({ children }: { children: React.ReactNode }) {
-  return <span className="text-xs text-gray-500">{children}</span>
+  return <span className="text-xs text-muted-foreground">{children}</span>
+}
+
+function Stat({ add, del }: { add: number; del: number }) {
+  return (
+    <span className="w-24 shrink-0 text-right font-mono text-xs">
+      <span className="text-emerald-400">+{add}</span> <span className="text-red-400">−{del}</span>
+    </span>
+  )
 }
 
 function External({ href, children }: { href: string; children: React.ReactNode }) {
@@ -446,10 +483,6 @@ function External({ href, children }: { href: string; children: React.ReactNode 
   )
 }
 
-function Badge({ children }: { children: React.ReactNode }) {
-  return <span className="rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-700">{children}</span>
-}
-
 function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="py-6 text-sm text-gray-500">{children}</p>
+  return <p className="py-6 text-sm text-muted-foreground">{children}</p>
 }

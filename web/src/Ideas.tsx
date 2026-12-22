@@ -1,5 +1,16 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { ExternalLink, Lightbulb } from 'lucide-react'
 import { useState } from 'react'
+
+import { AppShell, Notice, PageHeader } from '@/components/app-shell'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Textarea } from '@/components/ui/textarea'
+import { projectColor, repoName } from '@/lib/project'
+import { cn } from '@/lib/utils'
 
 import { getJson } from './api'
 
@@ -16,50 +27,81 @@ type Idea = {
 
 const date = (iso: string) => new Date(iso).toLocaleDateString()
 
-/// /ideas: open ideas across the selected projects.
+/** /ideas: open ideas across the selected projects, grouped by project. */
 export default function IdeasPage() {
   const ideas = useQuery({ queryKey: ['ideas'], queryFn: () => getJson<Idea[]>('/api/ideas') })
+  const byRepo = new Map<string, Idea[]>()
+  for (const i of ideas.data ?? []) byRepo.set(i.repo, [...(byRepo.get(i.repo) ?? []), i])
 
   return (
-    <main className="mx-auto max-w-4xl p-8 font-sans">
-      <a href="/" className="text-sm text-gray-500 hover:underline">
-        ← All projects
-      </a>
-      <h1 className="mt-4 mb-1 text-2xl font-semibold">Ideas</h1>
-      <p className="mb-6 text-sm text-gray-500">
-        Open issues labeled <code>idea</code> in your selected projects. Add one from a project's
-        Ideas tab.
-      </p>
-      {ideas.isPending && <p className="text-gray-500">Loading ideas…</p>}
-      {ideas.isError && <p className="whitespace-pre-wrap text-red-600">{ideas.error.message}</p>}
+    <AppShell title="Ideas">
+      <PageHeader
+        title="Ideas"
+        description={
+          <>
+            Open issues labeled <code className="font-mono">idea</code> across your selected projects.
+            Add one from a project's Ideas tab.
+          </>
+        }
+      />
+      {ideas.isPending && (
+        <div className="flex flex-col gap-2">
+          {Array.from({ length: 3 }, (_, i) => (
+            <Skeleton key={i} className="h-14 rounded-xl" />
+          ))}
+        </div>
+      )}
+      {ideas.isError && <Notice tone="error">{ideas.error.message}</Notice>}
       {ideas.data?.length === 0 && (
-        <p className="text-gray-500">No ideas yet, or no projects selected.</p>
+        <Card>
+          <CardContent className="flex flex-col items-center gap-2 py-10 text-center">
+            <Lightbulb className="size-6 text-muted-foreground" />
+            <Notice>No ideas yet, or no projects selected.</Notice>
+          </CardContent>
+        </Card>
       )}
       {ideas.data && ideas.data.length > 0 && (
-        <ul className="divide-y divide-gray-200 rounded-lg border border-gray-200">
-          {ideas.data.map((i) => (
-            <li key={`${i.repo}#${i.number}`} className="px-4 py-3">
-              <div className="flex flex-wrap items-baseline gap-x-3">
-                <a href={i.url} target="_blank" rel="noreferrer" className="font-medium hover:underline">
-                  {i.title}
-                </a>
-                <a href={`/projects/${i.repo}`} className="text-xs text-gray-500 hover:underline">
-                  {i.repo.split('/')[1]} #{i.number}
-                </a>
-                <span className="text-xs text-gray-400">{date(i.createdAt)}</span>
-              </div>
-              {i.body && (
-                <p className="mt-1 line-clamp-3 text-sm whitespace-pre-wrap text-gray-600">{i.body}</p>
-              )}
-            </li>
-          ))}
-        </ul>
+        <div className="rounded-xl bg-muted/30 p-2 ring-1 ring-foreground/10">
+          <div className="overflow-hidden rounded-lg bg-card ring-1 ring-foreground/10">
+            {[...byRepo].map(([repo, items]) => (
+              <section key={repo}>
+                <h2 className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2 text-sm font-medium">
+                  <span className={cn('size-2 rounded-full', projectColor(repo).dot)} />
+                  <a href={`/projects/${repo}`} className="hover:underline">
+                    {repoName(repo)}
+                  </a>
+                  <span className="text-muted-foreground tabular-nums">{items.length}</span>
+                </h2>
+                <ul className="divide-y border-b">
+                  {items.map((i) => (
+                    <li key={i.number} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-3 text-sm">
+                      <Lightbulb className="size-4 shrink-0 self-center text-amber-400" />
+                      <span className="w-12 shrink-0 font-mono text-xs text-muted-foreground">#{i.number}</span>
+                      <div className="min-w-0 flex-1">
+                        <a href={i.url} target="_blank" rel="noreferrer" className="font-medium hover:underline">
+                          {i.title}
+                        </a>
+                        {i.body && (
+                          <p className="mt-0.5 line-clamp-2 text-muted-foreground">{i.body}</p>
+                        )}
+                      </div>
+                      <span className="text-xs text-muted-foreground">{date(i.createdAt)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+          <p className="px-3 pt-3 pb-1 text-xs text-muted-foreground">
+            {ideas.data.length} ideas in {byRepo.size} projects
+          </p>
+        </div>
       )}
-    </main>
+    </AppShell>
   )
 }
 
-/// Quick form on a project page; refreshes that project's activity after saving.
+/** Quick form on a project page; refreshes that project's activity after saving. */
 export function IdeaForm({ repo }: { repo: string }) {
   const queryClient = useQueryClient()
   const [title, setTitle] = useState('')
@@ -93,41 +135,44 @@ export function IdeaForm({ repo }: { repo: string }) {
   }
 
   return (
-    <form onSubmit={submit} className="mb-4 flex flex-col gap-2 rounded-lg border border-gray-200 p-4">
-      <label className="text-sm font-medium text-gray-700" htmlFor="idea-title">
-        New idea
-      </label>
-      <input
-        id="idea-title"
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-        placeholder="What's the idea?"
-        required
-        className="rounded border border-gray-300 px-3 py-1.5 text-sm"
-      />
-      <textarea
-        aria-label="Details (optional)"
-        value={body}
-        onChange={(e) => setBody(e.target.value)}
-        placeholder="Details (optional)"
-        rows={2}
-        className="rounded border border-gray-300 px-3 py-1.5 text-sm"
-      />
-      <div className="flex items-center gap-3">
-        <button
-          type="submit"
-          disabled={saving || !title.trim()}
-          className="rounded bg-gray-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-gray-700 disabled:opacity-40"
-        >
-          {saving ? 'Saving…' : 'Add idea'}
-        </button>
-        {saved && (
-          <a href={saved.url} target="_blank" rel="noreferrer" className="text-sm text-green-700 hover:underline">
-            Saved as #{saved.number} ↗
-          </a>
-        )}
-        {error && <p className="text-sm whitespace-pre-wrap text-red-600">{error}</p>}
-      </div>
-    </form>
+    <Card>
+      <CardContent>
+        <form onSubmit={submit} className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="idea-title">New idea</Label>
+            <Input
+              id="idea-title"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="What's the idea?"
+              required
+            />
+          </div>
+          <Textarea
+            aria-label="Details (optional)"
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            placeholder="Details (optional)"
+            rows={2}
+          />
+          <div className="flex items-center gap-3">
+            <Button type="submit" disabled={saving || !title.trim()}>
+              {saving ? 'Saving…' : 'Add idea'}
+            </Button>
+            {saved && (
+              <a
+                href={saved.url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-sm text-emerald-400 hover:underline"
+              >
+                Saved as #{saved.number} <ExternalLink className="size-3.5" />
+              </a>
+            )}
+            {error && <Notice tone="error">{error}</Notice>}
+          </div>
+        </form>
+      </CardContent>
+    </Card>
   )
 }
