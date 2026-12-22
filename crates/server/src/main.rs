@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -63,7 +63,22 @@ async fn main() {
     axum::serve(listener, app).await.unwrap();
 }
 
-async fn repos() -> Result<Json<Vec<gh::Repo>>, ApiError> {
+/// `?refresh` on a GET skips the GitHub cache (the page's Refresh button).
+#[derive(Deserialize)]
+struct Refresh {
+    refresh: Option<String>,
+}
+
+impl Refresh {
+    fn apply(&self) {
+        if self.refresh.is_some() {
+            gh::clear_cache();
+        }
+    }
+}
+
+async fn repos(Query(r): Query<Refresh>) -> Result<Json<Vec<gh::Repo>>, ApiError> {
+    r.apply();
     Ok(Json(gh::repos().await?))
 }
 
@@ -128,7 +143,9 @@ async fn unselect_project(
 
 async fn project_activity(
     Path((owner, repo)): Path<(String, String)>,
+    Query(r): Query<Refresh>,
 ) -> Result<Json<Activity>, ApiError> {
+    r.apply();
     Ok(Json(activity::activity(&format!("{owner}/{repo}")).await?))
 }
 

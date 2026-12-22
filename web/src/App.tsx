@@ -44,6 +44,18 @@ export default function App() {
     queryFn: () => getJson<Project[]>('/api/projects'),
   })
   const [filter, setFilter] = useState<Filter>('all')
+  const queryClient = useQueryClient()
+  const [refreshing, setRefreshing] = useState(false)
+
+  // Bypasses the server's GitHub cache, then shows the fresh list.
+  async function refresh() {
+    setRefreshing(true)
+    try {
+      queryClient.setQueryData(['repos'], await getJson<Repo[]>('/api/repos?refresh=1'))
+    } finally {
+      setRefreshing(false)
+    }
+  }
 
   const selected = new Set(projects.data?.map((p) => p.repo))
   const all = repos.data ?? []
@@ -63,7 +75,16 @@ export default function App() {
 
   return (
     <main className="mx-auto max-w-6xl p-8 font-sans">
-      <h1 className="mb-6 text-2xl font-semibold">project-of-projects</h1>
+      <div className="mb-6 flex items-center justify-between">
+        <h1 className="text-2xl font-semibold">project-of-projects</h1>
+        <button
+          onClick={refresh}
+          disabled={refreshing}
+          className="rounded border border-gray-300 px-3 py-1 text-sm text-gray-700 hover:bg-gray-100 disabled:opacity-40"
+        >
+          {refreshing ? 'Refreshing…' : 'Refresh'}
+        </button>
+      </div>
       {(repos.isPending || projects.isPending) && <p className="text-gray-500">Loading repos…</p>}
       {error && <p className="whitespace-pre-wrap text-red-600">{error.message}</p>}
       {repos.data && projects.data && (

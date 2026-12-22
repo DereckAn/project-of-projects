@@ -1,8 +1,11 @@
 //! The only place that talks to GitHub: shells out to the user's `gh` login.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::io::ErrorKind;
 use std::process::Stdio;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -45,8 +48,69 @@ impl fmt::Display for GhError {
 
 impl std::error::Error for GhError {}
 
-/// Runs `gh api graphql` with `query` and `vars`, returning the `data` field as `T`.
+static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(|| {
+    let secs = std::env::var("POP_CACHE_TTL")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(60);
+    Mutex::new(Cache::new(Duration::from_secs(secs)))
+});
+
+/// GraphQL `data` keyed by query + variables, each entry valid for `ttl`.
+struct Cache {
+    ttl: Duration,
+    entries: HashMap<String, (Instant, Value)>,
+}
+
+impl Cache {
+    fn new(ttl: Duration) -> Self {
+        Self {
+            ttl,
+            entries: HashMap::new(),
+        }
+    }
+
+    fn get(&self, key: &str, now: Instant) -> Option<Value> {
+        let (stored, data) = self.entries.get(key)?;
+        (now.duration_since(*stored) < self.ttl).then(|| data.clone())
+    }
+
+    fn put(&mut self, key: String, data: Value, now: Instant) {
+        // Drop expired entries so the map only holds what's still usable.
+        let ttl = self.ttl;
+        self.entries
+            .retain(|_, (stored, _)| now.duration_since(*stored) < ttl);
+        self.entries.insert(key, (now, data));
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+    }
+}
+
+/// Like [`graphql_fresh`], but answers from an in-memory cache for `POP_CACHE_TTL`
+/// seconds (default 60). Only successful responses are cached.
 pub async fn graphql<T: DeserializeOwned>(query: &str, vars: Value) -> Result<T, GhError> {
+    let key = format!("{query}\n{vars}");
+    let cached = CACHE.lock().unwrap().get(&key, Instant::now());
+    let data = match cached {
+        Some(data) => data,
+        None => {
+            let data: Value = graphql_fresh(query, vars).await?;
+            CACHE.lock().unwrap().put(key, data.clone(), Instant::now());
+            data
+        }
+    };
+    serde_json::from_value(data).map_err(|e| GhError::Other(format!("unexpected data: {e}")))
+}
+
+/// Drops every cached response, so the next calls go to GitHub (the Refresh button).
+pub fn clear_cache() {
+    CACHE.lock().unwrap().clear();
+}
+
+/// Runs `gh api graphql` with `query` and `vars`, returning the `data` field as `T`.
+pub async fn graphql_fresh<T: DeserializeOwned>(query: &str, vars: Value) -> Result<T, GhError> {
     // The whole request goes in on stdin, so variables keep their JSON types
     // and nothing needs shell quoting.
     let body = json!({ "query": query, "variables": vars }).to_string();
@@ -242,7 +306,8 @@ pub async fn metadata(repo: &str) -> Result<Result<meta::Metadata, meta::MetaErr
     let (owner, name) = repo
         .split_once('/')
         .ok_or_else(|| GhError::Other(format!("`{repo}` is not owner/name")))?;
-    let data: Data = graphql(REPO_METADATA, json!({ "owner": owner, "name": name })).await?;
+    // Fresh on purpose: Select must see a metadata file that was just pushed.
+    let data: Data = graphql_fresh(REPO_METADATA, json!({ "owner": owner, "name": name })).await?;
     let text = data.repository.metadata.and_then(|b| b.text);
     Ok(meta::parse(text.as_deref()))
 }
@@ -250,6 +315,23 @@ pub async fn metadata(repo: &str) -> Result<Result<meta::Metadata, meta::MetaErr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cache_expires_after_ttl() {
+        let mut cache = Cache::new(Duration::from_secs(60));
+        let t0 = Instant::now();
+        cache.put("q".into(), json!(1), t0);
+        assert_eq!(cache.get("q", t0 + Duration::from_secs(59)), Some(json!(1)));
+        assert_eq!(cache.get("q", t0 + Duration::from_secs(60)), None);
+        assert_eq!(cache.get("other", t0), None);
+
+        // A later put drops the expired entry.
+        cache.put("r".into(), json!(2), t0 + Duration::from_secs(61));
+        assert_eq!(cache.entries.len(), 1);
+
+        cache.clear();
+        assert_eq!(cache.get("r", t0 + Duration::from_secs(61)), None);
+    }
 
     #[test]
     fn parses_data() {
