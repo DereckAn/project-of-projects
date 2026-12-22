@@ -115,6 +115,7 @@ pinned = true           # optional, shows first
 | `GET /api/projects` | Selected projects with summary stats |
 | `POST /api/projects` `{repo}` | Select (400 if not initialized) |
 | `DELETE /api/projects/{owner}/{repo}` | Unselect |
+| `PATCH /api/projects/{owner}/{repo}` `{pinned}` | Pin or unpin a selected project (pinned ones list first) |
 | `GET /api/projects/{owner}/{repo}` | Commits, issues, PRs, releases, metadata, images |
 | `GET /api/projects/{owner}/{repo}/commits/{sha}` | Commit diff |
 | `POST /api/projects/{owner}/{repo}/ideas` `{title, body}` | Creates an `idea` issue (and the `idea` label if missing) |

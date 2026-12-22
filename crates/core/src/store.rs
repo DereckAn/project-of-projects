@@ -82,6 +82,17 @@ pub fn select(path: &Path, repo: &str) -> Result<bool, StoreError> {
     Ok(true)
 }
 
+/// Pins or unpins a selected `repo`. Returns false if it isn't selected.
+pub fn set_pinned(path: &Path, repo: &str, pinned: bool) -> Result<bool, StoreError> {
+    let mut projects = load(path)?;
+    let Some(p) = projects.iter_mut().find(|p| p.repo == repo) else {
+        return Ok(false);
+    };
+    p.pinned = pinned;
+    save(path, &projects)?;
+    Ok(true)
+}
+
 /// Removes `repo`. Returns false if it wasn't selected.
 pub fn unselect(path: &Path, repo: &str) -> Result<bool, StoreError> {
     let mut projects = load(path)?;
@@ -128,6 +139,18 @@ mod tests {
         assert!(unselect(&path, "me/a").unwrap());
         assert!(!unselect(&path, "me/a").unwrap());
         assert_eq!(load(&path).unwrap().len(), 1);
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn pin_and_unpin() {
+        let path = temp_file("pin");
+        select(&path, "me/a").unwrap();
+        assert!(set_pinned(&path, "me/a", true).unwrap());
+        assert!(load(&path).unwrap()[0].pinned);
+        assert!(set_pinned(&path, "me/a", false).unwrap());
+        assert!(!load(&path).unwrap()[0].pinned);
+        assert!(!set_pinned(&path, "me/missing", true).unwrap());
         std::fs::remove_file(&path).unwrap();
     }
 

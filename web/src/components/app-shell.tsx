@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { FolderGit2, History, Lightbulb, Search } from 'lucide-react'
+import { FolderGit2, History, Lightbulb, Search, Star } from 'lucide-react'
 import { useState } from 'react'
 
 import { CommandPalette } from '@/components/command-palette'
@@ -170,13 +170,14 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
                   Select repos on the Projects page.
                 </p>
               )}
-              {projects.data?.map(({ repo }) => {
+              {projects.data?.map(({ repo, pinned }) => {
                 const href = `/projects/${repo}`
                 return (
                   <SidebarMenuItem key={repo}>
                     <SidebarMenuButton isActive={path.startsWith(href)} render={<a href={href} />}>
                       <span className={cn('size-2 shrink-0 rounded-full', projectColor(repo).dot)} />
                       <span className="flex-1 truncate">{repoName(repo)}</span>
+                      {pinned && <Star className="size-3! fill-amber-400 text-amber-400" aria-label="Pinned" />}
                       <span className="font-mono text-[10px] text-muted-foreground">
                         {projectCode(repo)}
                       </span>
