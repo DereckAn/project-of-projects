@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { PersonAvatar } from '@/components/person-avatar'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { projectColor, repoName } from '@/lib/project'
@@ -23,6 +24,7 @@ type Idea = {
   url: string
   createdAt: string
   author: string | null
+  authorAvatar: string | null
 }
 
 const date = (iso: string) => new Date(iso).toLocaleDateString()
@@ -85,7 +87,10 @@ export default function IdeasPage() {
                           <p className="mt-0.5 line-clamp-2 text-muted-foreground">{i.body}</p>
                         )}
                       </div>
-                      <span className="text-xs text-muted-foreground">{date(i.createdAt)}</span>
+                      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <PersonAvatar login={i.author} avatarUrl={i.authorAvatar} />
+                        {date(i.createdAt)}
+                      </span>
                     </li>
                   ))}
                 </ul>

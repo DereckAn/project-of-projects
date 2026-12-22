@@ -18,6 +18,7 @@ pub struct Idea {
     pub url: String,
     pub created_at: String,
     pub author: Option<String>,
+    pub author_avatar: Option<String>,
 }
 
 /// Opens an `idea` issue in `repo` (creating the label first if the repo lacks it).
@@ -100,8 +101,10 @@ pub async fn list(repos: &[String]) -> Result<Vec<Idea>, GhError> {
         author: Option<Login>,
     }
     #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
     struct Login {
         login: String,
+        avatar_url: String,
     }
 
     let mut ideas = Vec::new();
@@ -115,6 +118,7 @@ pub async fn list(repos: &[String]) -> Result<Vec<Idea>, GhError> {
             body: n.body,
             url: n.url,
             created_at: n.created_at,
+            author_avatar: n.author.as_ref().map(|a| a.avatar_url.clone()),
             author: n.author.map(|a| a.login),
         }));
     }
@@ -137,7 +141,7 @@ fn list_query(repos: &[String]) -> Result<(String, Map<String, Value>), GhError>
             "r{i}: repository(owner: $o{i}, name: $n{i}) {{ nameWithOwner \
              issues(labels: [\"{LABEL}\"], states: OPEN, first: 50, \
              orderBy: {{field: CREATED_AT, direction: DESC}}) \
-             {{ nodes {{ number title body url createdAt author {{ login }} }} }} }}"
+             {{ nodes {{ number title body url createdAt author {{ login avatarUrl }} }} }} }}"
         ));
         vars.insert(format!("o{i}"), owner.into());
         vars.insert(format!("n{i}"), name.into());
