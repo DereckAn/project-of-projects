@@ -37,7 +37,7 @@ export default function CommitDiffPage({ repo, sha }: { repo: string; sha: strin
 
   return (
     <main className="mx-auto max-w-6xl p-8 font-sans">
-      <a href="/" className="text-sm text-gray-500 hover:underline">
+      <a href={`/projects/${repo}`} className="text-sm text-gray-500 hover:underline">
         ← {repo}
       </a>
       {diff.isPending && <p className="mt-6 text-gray-500">Loading commit…</p>}
