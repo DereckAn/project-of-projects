@@ -1,5 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
-import { FolderGit2, Lightbulb } from 'lucide-react'
+import { FolderGit2, Lightbulb, Search } from 'lucide-react'
+import { useState } from 'react'
+
+import { CommandPalette } from '@/components/command-palette'
 
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Separator } from '@/components/ui/separator'
@@ -38,9 +41,12 @@ export function AppShell({
   actions?: React.ReactNode
   children: React.ReactNode
 }) {
+  const [paletteOpen, setPaletteOpen] = useState(false)
+
   return (
     <SidebarProvider>
-      <AppSidebar />
+      <AppSidebar onSearch={() => setPaletteOpen(true)} />
+      <CommandPalette open={paletteOpen} setOpen={setPaletteOpen} />
       <SidebarInset>
         <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
           <SidebarTrigger />
@@ -54,7 +60,7 @@ export function AppShell({
   )
 }
 
-function AppSidebar() {
+function AppSidebar({ onSearch }: { onSearch: () => void }) {
   const path = window.location.pathname
   const me = useQuery({ queryKey: ['me'], queryFn: () => getJson<Viewer>('/api/me') })
   const projects = useQuery({
@@ -95,6 +101,17 @@ function AppSidebar() {
       </SidebarHeader>
 
       <SidebarContent>
+        <SidebarGroup className="pb-0">
+          <button
+            type="button"
+            onClick={onSearch}
+            className="flex h-8 items-center gap-2 rounded-md border bg-background/50 px-2 text-sm text-muted-foreground hover:text-foreground"
+          >
+            <Search className="size-4" />
+            <span className="flex-1 text-left">Search…</span>
+            <kbd className="rounded border px-1 font-mono text-[10px]">⌘K</kbd>
+          </button>
+        </SidebarGroup>
         <SidebarGroup>
           <SidebarGroupLabel>Workspace</SidebarGroupLabel>
           <SidebarGroupContent>
