@@ -24,7 +24,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
 
-import { getJson, send } from './api'
+import { getJson, refreshAll, send } from './api'
 
 // Matches gh::Repo in crates/core.
 type Repo = {
@@ -72,11 +72,11 @@ export default function Catalog() {
   const queryClient = useQueryClient()
   const [refreshing, setRefreshing] = useState(false)
 
-  // Bypasses the server's GitHub cache, then shows the fresh list.
+  // Clears the server's GitHub cache, then refetches everything on the page.
   async function refresh() {
     setRefreshing(true)
     try {
-      queryClient.setQueryData(['repos'], await getJson<Repo[]>('/api/repos?refresh=1'))
+      await refreshAll(queryClient)
     } finally {
       setRefreshing(false)
     }

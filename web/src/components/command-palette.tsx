@@ -12,7 +12,7 @@ import {
   CommandList,
   CommandSeparator,
 } from '@/components/ui/command'
-import { getJson } from '@/api'
+import { getJson, refreshAll } from '@/api'
 import { projectColor, repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
 
@@ -48,9 +48,7 @@ export function CommandPalette({ open, setOpen }: { open: boolean; setOpen: (ope
     if (kind === 'go') window.location.href = arg
     if (kind === 'idea') window.location.href = `/projects/${arg}?tab=ideas`
     if (kind === 'refresh') {
-      // One ?refresh call clears the server's whole cache; then everything refetches fresh.
-      await fetch('/api/repos?refresh=1')
-      await queryClient.invalidateQueries()
+      await refreshAll(queryClient)
     }
   }
 

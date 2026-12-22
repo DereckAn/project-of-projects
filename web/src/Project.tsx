@@ -12,7 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
 
-import { getJson } from './api'
+import { getJson, refreshAll } from './api'
 import { IdeaForm } from './Ideas'
 
 // Matches activity::Activity in crates/core.
@@ -104,10 +104,7 @@ export default function ProjectPage({ repo }: { repo: string }) {
   async function refresh() {
     setRefreshing(true)
     try {
-      queryClient.setQueryData(
-        ['activity', repo],
-        await getJson<Activity>(`/api/projects/${repo}?refresh=1`),
-      )
+      await refreshAll(queryClient)
     } finally {
       setRefreshing(false)
     }
