@@ -50,7 +50,7 @@ export default function CommitDiffPage({ repo, sha }: { repo: string; sha: strin
     <AppShell
       title={
         <span className="text-muted-foreground">
-          <a href="/" className="hover:text-foreground">
+          <a href="/projects" className="hover:text-foreground">
             Projects
           </a>{' '}
           /{' '}

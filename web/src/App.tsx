@@ -1,5 +1,6 @@
 import Catalog from './Catalog'
 import CommitDiffPage from './CommitDiff'
+import Dashboard from './Dashboard'
 import IdeasPage from './Ideas'
 import ProjectPage from './Project'
 
@@ -11,5 +12,6 @@ export default function App() {
   if (commit) return <CommitDiffPage repo={commit[1]} sha={commit[2]} />
   const project = path.match(/^\/projects\/([^/]+\/[^/]+)\/?$/)
   if (project) return <ProjectPage repo={project[1]} />
-  return <Catalog />
+  if (/^\/projects\/?$/.test(path)) return <Catalog />
+  return <Dashboard />
 }

@@ -20,7 +20,7 @@ Non-goals for now: hosting it online, multi-user, a database.
 ```
             ┌──────────────── browser ────────────────┐
             │  web/ (React + Vite)                     │
-            │  Catalog · Project view · Ideas · Images │
+            │  Dashboard · Projects · Project · Ideas  │
             └───────────────┬─────────────────────────┘
                             │ HTTP JSON (localhost)
 ┌───────────────────────────▼───────────────────────────┐
@@ -52,7 +52,9 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 
 ### Key flows
 
-**Catalog.** `gh api graphql` → `viewer.repositories` (name, description, updatedAt, isPrivate, metadata blob, cover image path) → cards. One paginated query, so ~1 call for 100 repos.
+**Dashboard (`/`).** `GET /api/overview` → KPI tiles, a "needs attention" list (failing default-branch CI, then projects with open PRs) and recent activity across the selected projects.
+
+**Catalog (`/projects`).** `gh api graphql` → `viewer.repositories` (name, description, updatedAt, isPrivate, metadata blob, cover image path) → cards. One paginated query, so ~1 call for 100 repos.
 
 **Select.** Click Select → server re-checks the metadata → appends to `projects.toml`. Not initialized → refused with the command to run.
 
