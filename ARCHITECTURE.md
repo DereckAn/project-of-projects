@@ -78,7 +78,7 @@ Private repos can't use raw GitHub URLs from the browser, so the server fetches 
 | Metadata parsing | `serde` + `serde_yaml` on the front matter | The MDX body isn't needed. |
 | Cache | In-memory map with a TTL (~60 s) | Enough for a single-user local tool. |
 | MCP | `rmcp` (official Rust MCP SDK) | Same language and same `core` crate as the server. |
-| Frontend | React + Vite + TypeScript + Tailwind + TanStack Query | More mature than the Rust options (Leptos, Dioxus) for cards, galleries, diff views and charts. See Open questions. |
+| Frontend | React + Vite + TypeScript + Tailwind + TanStack Query, components from shadcn/ui on the ui-sdk base (Nova preset, lucide icons), dark mode only | More mature than the Rust options (Leptos, Dioxus) for cards, galleries, diff views and charts. shadcn components live in `web/src/components/ui/` and are edited like our own code. See Open questions. |
 | projects-cli | Stays TypeScript (Bun, published to npm) | It works and is published. A Rust rewrite is an open question. |
 
 ## Code layout (planned)
@@ -190,6 +190,7 @@ Suggested order: M0 → M1 → M2 → M3 → M6 → M5 → M4. M4 touches anothe
 
 | Date | Decision | Why | Issue |
 |---|---|---|---|
+| 2026-12-22 | UI uses shadcn/ui on the ui-sdk base, always dark (`class="dark"` on `<html>`) | Consistent, accessible components without a design system of our own; one theme to maintain. ui-sdk is still beta (`0.1.0-beta`) | — |
 | 2026-12-21 | `chrono` (clock only) for the `added` date in `projects.toml` | Local date; hand-rolled UTC math gave tomorrow's date in the evening | #13 |
 | 2026-12-14 | Binaries and mod `.jar` files are published as GitHub Releases, not GitHub Packages; the dashboard reads Packages but doesn't publish to them | Releases give public, no-login downloads; Packages are for package managers and are built by each repo's CI | #29 |
 | 2026-12-14 | Ship as a container image (Docker or Podman), prebuilt on GHCR for amd64 and arm64 | Same one-command start on Windows, Linux and both Macs without installing Rust or Node; token passed with `GH_TOKEN` because the host keychain can't be mounted | — |

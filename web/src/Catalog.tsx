@@ -1,5 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Check, Copy, Lock, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
+
+import { AppShell, Notice } from '@/components/app-shell'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardFooter } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
+import { cn } from '@/lib/utils'
 
 import { getJson, send } from './api'
 
@@ -17,6 +25,12 @@ type Repo = {
 type Project = { repo: string; added: string; pinned: boolean }
 
 type Filter = 'all' | 'selected' | 'uninitialized'
+
+const FILTERS: [Filter, string][] = [
+  ['all', 'All'],
+  ['selected', 'Selected'],
+  ['uninitialized', 'Not initialized'],
+]
 
 // Through the server's image proxy, so private repos' covers load too.
 function coverUrl(repo: Repo): string | null {
@@ -59,63 +73,62 @@ export default function Catalog() {
         : true,
   )
   const error = repos.error ?? projects.error
+  const loading = repos.isPending || projects.isPending
 
   return (
-    <main className="mx-auto max-w-6xl p-8 font-sans">
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">project-of-projects</h1>
-        <div className="flex items-center gap-3">
-          <a href="/ideas" className="text-sm text-gray-700 hover:underline">
-            Ideas
-          </a>
-          <button
-            onClick={refresh}
-            disabled={refreshing}
-            className="rounded border border-gray-300 px-3 py-1 text-sm text-gray-700 hover:bg-gray-100 disabled:opacity-40"
-          >
-            {refreshing ? 'Refreshing…' : 'Refresh'}
-          </button>
+    <AppShell
+      actions={
+        <Button variant="outline" size="sm" onClick={refresh} disabled={refreshing}>
+          <RefreshCw className={cn(refreshing && 'animate-spin')} />
+          {refreshing ? 'Refreshing' : 'Refresh'}
+        </Button>
+      }
+    >
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Projects</h1>
+          <p className="text-sm text-muted-foreground">
+            Pick the repos that belong in the dashboard. Only initialized repos can be selected.
+          </p>
+        </div>
+        <div className="flex gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Filter repos">
+          {FILTERS.map(([key, label]) => (
+            <Button
+              key={key}
+              size="sm"
+              variant={filter === key ? 'secondary' : 'ghost'}
+              aria-pressed={filter === key}
+              onClick={() => setFilter(key)}
+              className={cn(filter === key && 'bg-background shadow-sm')}
+            >
+              {label}
+              <span className="text-muted-foreground tabular-nums">{counts[key]}</span>
+            </Button>
+          ))}
         </div>
       </div>
-      {(repos.isPending || projects.isPending) && <p className="text-gray-500">Loading repos…</p>}
-      {error && <p className="whitespace-pre-wrap text-red-600">{error.message}</p>}
-      {repos.data && projects.data && (
-        <>
-          <div className="mb-6 flex gap-2" role="group" aria-label="Filter repos">
-            {(
-              [
-                ['all', 'All'],
-                ['selected', 'Selected'],
-                ['uninitialized', 'Not initialized'],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                onClick={() => setFilter(key)}
-                aria-pressed={filter === key}
-                className={`rounded-full border px-3 py-1 text-sm ${
-                  filter === key
-                    ? 'border-gray-900 bg-gray-900 text-white'
-                    : 'border-gray-300 text-gray-700 hover:bg-gray-100'
-                }`}
-              >
-                {label} <span className="opacity-60">{counts[key]}</span>
-              </button>
-            ))}
-          </div>
-          {shown.length === 0 && <p className="text-gray-500">Nothing here.</p>}
-          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {shown.map((r) => (
-              <Card key={r.nameWithOwner} repo={r} selected={selected.has(r.nameWithOwner)} />
-            ))}
-          </ul>
-        </>
+
+      {error && <Notice tone="error">{error.message}</Notice>}
+      {loading && (
+        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Loading repos">
+          {Array.from({ length: 6 }, (_, i) => (
+            <Skeleton key={i} className="h-72 rounded-xl" />
+          ))}
+        </ul>
       )}
-    </main>
+      {!loading && !error && shown.length === 0 && <Notice>Nothing here.</Notice>}
+      {!loading && !error && (
+        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {shown.map((r) => (
+            <RepoCard key={r.nameWithOwner} repo={r} selected={selected.has(r.nameWithOwner)} />
+          ))}
+        </ul>
+      )}
+    </AppShell>
   )
 }
 
-function Card({ repo, selected }: { repo: Repo; selected: boolean }) {
+function RepoCard({ repo, selected }: { repo: Repo; selected: boolean }) {
   const queryClient = useQueryClient()
   const toggle = useMutation({
     mutationFn: () =>
@@ -129,63 +142,63 @@ function Card({ repo, selected }: { repo: Repo; selected: boolean }) {
   const name = repo.nameWithOwner.split('/')[1]
 
   return (
-    <li
-      className={`flex flex-col overflow-hidden rounded-lg border ${
-        selected ? 'border-gray-900 ring-1 ring-gray-900' : 'border-gray-200'
-      }`}
-    >
-      <div className="aspect-video bg-gray-100">
-        {cover ? (
-          <img
-            src={cover}
-            alt=""
-            loading="lazy"
-            onError={() => setCoverFailed(true)}
-            className="h-full w-full object-cover"
-          />
-        ) : (
-          <div className="flex h-full items-center justify-center text-3xl font-semibold text-gray-300">
-            {name.slice(0, 2).toUpperCase()}
-          </div>
-        )}
-      </div>
-      <div className="flex flex-1 flex-col gap-2 p-4">
-        <div className="flex items-start justify-between gap-2">
-          <h2 className="font-medium break-all">
-            <a href={`/projects/${repo.nameWithOwner}`} className="hover:underline">
-              {name}
-            </a>
-          </h2>
-          <span
-            className={`shrink-0 rounded px-2 py-0.5 text-xs ${
-              repo.initialized ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'
-            }`}
-          >
-            {repo.initialized ? 'Initialized' : 'Not initialized'}
-          </span>
+    <li>
+      <Card className={cn('h-full gap-0 overflow-hidden py-0', selected && 'ring-2 ring-primary')}>
+        <div className="aspect-video bg-muted">
+          {cover ? (
+            <img
+              src={cover}
+              alt=""
+              loading="lazy"
+              onError={() => setCoverFailed(true)}
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <div className="flex h-full items-center justify-center text-3xl font-semibold text-muted-foreground/40">
+              {name.slice(0, 2).toUpperCase()}
+            </div>
+          )}
         </div>
-        {repo.description && <p className="text-sm text-gray-600">{repo.description}</p>}
-        <p className="text-xs text-gray-500">
-          Updated {new Date(repo.updatedAt).toLocaleDateString()}
-          {repo.isPrivate && ' · private'}
-        </p>
-        {!repo.initialized && <InitCommand repo={repo.nameWithOwner} />}
-        {toggle.isError && (
-          <p className="text-xs whitespace-pre-wrap text-red-600">{toggle.error.message}</p>
-        )}
-        <button
-          onClick={() => toggle.mutate()}
-          disabled={!repo.initialized || toggle.isPending}
-          title={repo.initialized ? undefined : 'Run the init command first'}
-          className={`mt-auto rounded px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-40 ${
-            selected
-              ? 'border border-gray-300 text-gray-700 hover:bg-gray-100'
-              : 'bg-gray-900 text-white hover:bg-gray-700'
-          }`}
-        >
-          {toggle.isPending ? '…' : selected ? 'Unselect' : 'Select'}
-        </button>
-      </div>
+        <CardContent className="flex flex-1 flex-col gap-2 py-4">
+          <div className="flex items-start justify-between gap-2">
+            <h2 className="font-medium break-all">
+              <a href={`/projects/${repo.nameWithOwner}`} className="hover:underline">
+                {name}
+              </a>
+            </h2>
+            {repo.initialized ? (
+              <Badge className="shrink-0 bg-emerald-500/15 text-emerald-400">Initialized</Badge>
+            ) : (
+              <Badge variant="secondary" className="shrink-0">
+                Not initialized
+              </Badge>
+            )}
+          </div>
+          {repo.description && <p className="text-sm text-muted-foreground">{repo.description}</p>}
+          <p className="flex items-center gap-1 text-xs text-muted-foreground">
+            Updated {new Date(repo.updatedAt).toLocaleDateString()}
+            {repo.isPrivate && (
+              <>
+                {' · '}
+                <Lock className="size-3" /> private
+              </>
+            )}
+          </p>
+          {!repo.initialized && <InitCommand repo={repo.nameWithOwner} />}
+          {toggle.isError && <Notice tone="error">{toggle.error.message}</Notice>}
+        </CardContent>
+        <CardFooter>
+          <Button
+            className="w-full"
+            variant={selected ? 'outline' : 'default'}
+            onClick={() => toggle.mutate()}
+            disabled={!repo.initialized || toggle.isPending}
+            title={repo.initialized ? undefined : 'Run the init command first'}
+          >
+            {toggle.isPending ? '…' : selected ? 'Unselect' : 'Select'}
+          </Button>
+        </CardFooter>
+      </Card>
     </li>
   )
 }
@@ -195,20 +208,22 @@ function InitCommand({ repo }: { repo: string }) {
   const command = `gh repo clone ${repo} && cd ${repo.split('/')[1]} && bunx da-proj --init`
 
   return (
-    <div className="flex items-center gap-2 rounded bg-gray-50 p-2">
-      <code className="flex-1 truncate text-xs text-gray-700" title={command}>
+    <div className="flex items-center gap-2 rounded-md border bg-muted/50 py-1 pr-1 pl-2">
+      <code className="flex-1 truncate font-mono text-xs text-muted-foreground" title={command}>
         {command}
       </code>
-      <button
+      <Button
+        size="icon-xs"
+        variant="ghost"
+        aria-label={copied ? 'Copied' : 'Copy init command'}
         onClick={async () => {
           await navigator.clipboard.writeText(command)
           setCopied(true)
           setTimeout(() => setCopied(false), 1500)
         }}
-        className="shrink-0 rounded border border-gray-300 px-2 py-0.5 text-xs hover:bg-gray-100"
       >
-        {copied ? 'Copied' : 'Copy'}
-      </button>
+        {copied ? <Check /> : <Copy />}
+      </Button>
     </div>
   )
 }

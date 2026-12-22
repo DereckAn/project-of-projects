@@ -1,4 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
+import { ArrowLeft, ExternalLink } from 'lucide-react'
+
+import { AppShell, Notice } from '@/components/app-shell'
+import { Badge } from '@/components/ui/badge'
+import { buttonVariants } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
 
 import { getJson } from './api'
 
@@ -24,9 +31,9 @@ type FileDiff = {
 }
 
 const STATUS_STYLE: Record<string, string> = {
-  added: 'bg-green-100 text-green-800',
-  removed: 'bg-red-100 text-red-800',
-  renamed: 'bg-blue-100 text-blue-800',
+  added: 'bg-emerald-500/15 text-emerald-400',
+  removed: 'bg-red-500/15 text-red-400',
+  renamed: 'bg-sky-500/15 text-sky-400',
 }
 
 export default function CommitDiffPage({ repo, sha }: { repo: string; sha: string }) {
@@ -36,40 +43,57 @@ export default function CommitDiffPage({ repo, sha }: { repo: string; sha: strin
   })
 
   return (
-    <main className="mx-auto max-w-6xl p-8 font-sans">
-      <a href={`/projects/${repo}`} className="text-sm text-gray-500 hover:underline">
-        ← {repo}
+    <AppShell>
+      <a
+        href={`/projects/${repo}`}
+        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+      >
+        <ArrowLeft className="size-4" /> {repo}
       </a>
-      {diff.isPending && <p className="mt-6 text-gray-500">Loading commit…</p>}
-      {diff.isError && <p className="mt-6 whitespace-pre-wrap text-red-600">{diff.error.message}</p>}
+      {diff.isPending && (
+        <div className="mt-6 flex flex-col gap-3">
+          <Skeleton className="h-7 w-96" />
+          <Skeleton className="h-4 w-64" />
+          <Skeleton className="mt-4 h-80 w-full rounded-xl" />
+        </div>
+      )}
+      {diff.isError && (
+        <div className="mt-6">
+          <Notice tone="error">{diff.error.message}</Notice>
+        </div>
+      )}
       {diff.data && <Diff diff={diff.data} />}
-    </main>
+    </AppShell>
   )
 }
 
 function Diff({ diff }: { diff: CommitDiff }) {
-  const [title, ...body] = diff.message.split('\n')
+  const [title, ...rest] = diff.message.split('\n')
+  const body = rest.join('\n').trim()
 
   return (
     <>
-      <header className="mt-4 mb-6 border-b border-gray-200 pb-4">
-        <h1 className="text-xl font-semibold">{title}</h1>
-        {body.join('\n').trim() && (
-          <pre className="mt-2 font-sans text-sm whitespace-pre-wrap text-gray-600">
-            {body.join('\n').trim()}
-          </pre>
+      <header className="mt-4 mb-6 border-b pb-4">
+        <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+        {body && (
+          <pre className="mt-2 font-sans text-sm whitespace-pre-wrap text-muted-foreground">{body}</pre>
         )}
-        <p className="mt-3 flex flex-wrap items-center gap-x-3 text-sm text-gray-500">
-          <code>{diff.sha.slice(0, 7)}</code>
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
+          <code className="font-mono">{diff.sha.slice(0, 7)}</code>
           {diff.author && <span>{diff.author}</span>}
           {diff.date && <span>{new Date(diff.date).toLocaleString()}</span>}
           <span>
             {diff.files.length} files <Stat add={diff.additions} del={diff.deletions} />
           </span>
-          <a href={diff.url} target="_blank" rel="noreferrer" className="hover:underline">
-            View on GitHub ↗
+          <a
+            href={diff.url}
+            target="_blank"
+            rel="noreferrer"
+            className={buttonVariants({ variant: 'outline', size: 'sm' })}
+          >
+            View on GitHub <ExternalLink />
           </a>
-        </p>
+        </div>
       </header>
       <div className="flex flex-col gap-4">
         {diff.files.map((f) => (
@@ -82,47 +106,47 @@ function Diff({ diff }: { diff: CommitDiff }) {
 
 function File({ file }: { file: FileDiff }) {
   return (
-    <details open className="overflow-hidden rounded-lg border border-gray-200">
-      <summary className="flex cursor-pointer items-center gap-2 bg-gray-50 px-4 py-2 text-sm">
-        <span
-          className={`rounded px-1.5 py-0.5 text-xs ${STATUS_STYLE[file.status] ?? 'bg-gray-200 text-gray-700'}`}
-        >
-          {file.status}
-        </span>
-        <span className="font-mono break-all">
-          {file.previousFilename && `${file.previousFilename} → `}
-          {file.filename}
-        </span>
-        <span className="ml-auto shrink-0">
-          <Stat add={file.additions} del={file.deletions} />
-        </span>
-      </summary>
-      {file.patch ? (
-        <pre className="overflow-x-auto text-xs leading-5">
-          {file.patch.split('\n').map((line, i) => (
-            <div key={i} className={`px-4 ${lineStyle(line)}`}>
-              {line || ' '}
-            </div>
-          ))}
-        </pre>
-      ) : (
-        <p className="px-4 py-3 text-sm text-gray-500">No diff shown (binary or too large).</p>
-      )}
-    </details>
+    <Card className="gap-0 py-0">
+      <details open>
+        <summary className="flex cursor-pointer items-center gap-2 border-b bg-muted/50 px-4 py-2 text-sm">
+          <Badge className={STATUS_STYLE[file.status] ?? 'bg-muted text-muted-foreground'}>
+            {file.status}
+          </Badge>
+          <span className="font-mono break-all">
+            {file.previousFilename && `${file.previousFilename} → `}
+            {file.filename}
+          </span>
+          <span className="ml-auto shrink-0">
+            <Stat add={file.additions} del={file.deletions} />
+          </span>
+        </summary>
+        {file.patch ? (
+          <pre className="overflow-x-auto py-1 font-mono text-xs leading-5">
+            {file.patch.split('\n').map((line, i) => (
+              <div key={i} className={`px-4 ${lineStyle(line)}`}>
+                {line || ' '}
+              </div>
+            ))}
+          </pre>
+        ) : (
+          <p className="px-4 py-3 text-sm text-muted-foreground">No diff shown (binary or too large).</p>
+        )}
+      </details>
+    </Card>
   )
 }
 
 function lineStyle(line: string): string {
-  if (line.startsWith('@@')) return 'bg-blue-50 text-blue-700'
-  if (line.startsWith('+')) return 'bg-green-50 text-green-900'
-  if (line.startsWith('-')) return 'bg-red-50 text-red-900'
-  return ''
+  if (line.startsWith('@@')) return 'bg-sky-500/10 text-sky-300'
+  if (line.startsWith('+')) return 'bg-emerald-500/10 text-emerald-200'
+  if (line.startsWith('-')) return 'bg-red-500/10 text-red-200'
+  return 'text-muted-foreground'
 }
 
 function Stat({ add, del }: { add: number; del: number }) {
   return (
     <span className="font-mono text-xs">
-      <span className="text-green-700">+{add}</span> <span className="text-red-700">−{del}</span>
+      <span className="text-emerald-400">+{add}</span> <span className="text-red-400">−{del}</span>
     </span>
   )
 }
