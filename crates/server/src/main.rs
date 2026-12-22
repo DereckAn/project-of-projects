@@ -1,11 +1,27 @@
 //! Local dashboard server: JSON API under /api, the built web/ app everywhere else.
 
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{delete, get};
 use axum::{Json, Router};
 use pop_core::gh::{self, GhError};
+use pop_core::store::{self, StoreError};
+use serde::Deserialize;
+use serde_json::{Value, json};
 use tower_http::services::{ServeDir, ServeFile};
+
+struct AppState {
+    /// `$POP_DATA_DIR/projects.toml`.
+    store: PathBuf,
+    /// Serializes read-modify-write of projects.toml.
+    store_lock: Mutex<()>,
+}
+
+type Shared = Arc<AppState>;
 
 #[tokio::main]
 async fn main() {
@@ -13,6 +29,11 @@ async fn main() {
         Ok(p) => p.parse().expect("POP_PORT must be a port number"),
         Err(_) => 4321,
     };
+    let data_dir = std::env::var("POP_DATA_DIR").unwrap_or_else(|_| ".".into());
+    let state = Arc::new(AppState {
+        store: PathBuf::from(data_dir).join("projects.toml"),
+        store_lock: Mutex::new(()),
+    });
 
     // Run from the repo root (as `cargo run -p server` does). Unknown paths get
     // index.html so the React app can handle its own routes.
@@ -23,6 +44,9 @@ async fn main() {
 
     let app = Router::new()
         .route("/api/repos", get(repos))
+        .route("/api/projects", get(list_projects).post(select_project))
+        .route("/api/projects/{owner}/{repo}", delete(unselect_project))
+        .with_state(state)
         .fallback_service(web);
 
     // Localhost by default; the container sets POP_HOST=0.0.0.0 and compose
@@ -39,16 +63,85 @@ async fn repos() -> Result<Json<Vec<gh::Repo>>, ApiError> {
     Ok(Json(gh::repos().await?))
 }
 
-struct ApiError(GhError);
+async fn list_projects(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
+    let projects = store::load(&s.store)?;
+    // `added` is a TOML date; send it as "YYYY-MM-DD".
+    let list: Vec<Value> = projects
+        .iter()
+        .map(|p| json!({ "repo": p.repo, "added": p.added.to_string(), "pinned": p.pinned }))
+        .collect();
+    Ok(Json(Value::Array(list)))
+}
+
+#[derive(Deserialize)]
+struct SelectBody {
+    repo: String,
+}
+
+async fn select_project(
+    State(s): State<Shared>,
+    Json(body): Json<SelectBody>,
+) -> Result<StatusCode, ApiError> {
+    let repo = body.repo.trim();
+    if repo.split('/').count() != 2 || repo.split('/').any(str::is_empty) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            format!("`{repo}` is not owner/name"),
+        ));
+    }
+    if let Err(e) = gh::metadata(repo).await? {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            format!(
+                "{e}\n\ngh repo clone {repo} && cd {} && bunx da-proj --init",
+                repo_name(repo)
+            ),
+        ));
+    }
+    let _guard = s.store_lock.lock().unwrap();
+    let added = store::select(&s.store, repo)?;
+    Ok(if added {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    })
+}
+
+async fn unselect_project(
+    State(s): State<Shared>,
+    Path((owner, repo)): Path<(String, String)>,
+) -> Result<StatusCode, ApiError> {
+    let _guard = s.store_lock.lock().unwrap();
+    if store::unselect(&s.store, &format!("{owner}/{repo}"))? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(ApiError(
+            StatusCode::NOT_FOUND,
+            format!("{owner}/{repo} is not selected"),
+        ))
+    }
+}
+
+fn repo_name(repo: &str) -> &str {
+    repo.rsplit('/').next().unwrap_or(repo)
+}
+
+struct ApiError(StatusCode, String);
 
 impl From<GhError> for ApiError {
     fn from(e: GhError) -> Self {
-        Self(e)
+        Self(StatusCode::BAD_GATEWAY, e.to_string())
+    }
+}
+
+impl From<StoreError> for ApiError {
+    fn from(e: StoreError) -> Self {
+        Self(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
     }
 }
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (StatusCode::BAD_GATEWAY, self.0.to_string()).into_response()
+        (self.0, self.1).into_response()
     }
 }

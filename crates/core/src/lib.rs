@@ -2,3 +2,4 @@
 
 pub mod gh;
 pub mod meta;
+pub mod store;
