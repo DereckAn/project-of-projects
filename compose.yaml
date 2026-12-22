@@ -3,7 +3,9 @@
 services:
   dashboard:
     image: ghcr.io/dereckan/project-of-projects:latest
-    build: .
+    build:
+      context: .
+      dockerfile: Containerfile # docker compose only looks for Dockerfile
     ports:
       - "127.0.0.1:4321:4321"
     environment:
