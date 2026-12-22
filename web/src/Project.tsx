@@ -19,7 +19,11 @@ type Activity = {
   pullRequests: PullRequest[]
   releaseCount: number
   releases: Release[]
+  images: string[]
+  progress: ProgressImage[]
 }
+
+type ProgressImage = { date: string; title: string; path: string }
 
 type Metadata = {
   title: string
@@ -69,7 +73,7 @@ type Release = {
   isDraft: boolean
 }
 
-type Tab = 'commits' | 'issues' | 'prs' | 'releases'
+type Tab = 'commits' | 'issues' | 'prs' | 'releases' | 'images'
 
 const date = (iso: string) => new Date(iso).toLocaleDateString()
 
@@ -124,6 +128,7 @@ function Body({ a, tab, setTab }: { a: Activity; tab: Tab; setTab: (t: Tab) => v
     ['issues', 'Issues', a.openIssueCount],
     ['prs', 'Pull requests', a.openPullRequestCount],
     ['releases', 'Releases', a.releaseCount],
+    ['images', 'Images', a.images.length + a.progress.length],
   ]
 
   return (
@@ -181,6 +186,7 @@ function Body({ a, tab, setTab }: { a: Activity; tab: Tab; setTab: (t: Tab) => v
       {tab === 'issues' && <Issues a={a} />}
       {tab === 'prs' && <PullRequests a={a} />}
       {tab === 'releases' && <Releases a={a} />}
+      {tab === 'images' && <Images a={a} />}
     </>
   )
 }
@@ -291,6 +297,61 @@ function Releases({ a }: { a: Activity }) {
         </Row>
       ))}
     </List>
+  )
+}
+
+const img = (a: Activity, path: string) => `/api/img/${a.nameWithOwner}/${path}`
+
+function Images({ a }: { a: Activity }) {
+  if (a.images.length === 0 && a.progress.length === 0) {
+    return <Empty>No images in proj-images/.</Empty>
+  }
+  return (
+    <div className="flex flex-col gap-8">
+      {a.progress.length > 0 && (
+        <section>
+          <h2 className="mb-3 text-sm font-medium text-gray-700">Progress</h2>
+          <ol className="relative ml-2 border-l border-gray-200">
+            {a.progress.map((p) => (
+              <li key={p.path} className="mb-6 ml-6">
+                <span className="absolute -left-1.5 mt-1.5 h-3 w-3 rounded-full border-2 border-white bg-gray-900" />
+                <p className="text-sm">
+                  <time className="font-mono text-gray-500">{p.date}</time>{' '}
+                  <span className="font-medium">{p.title}</span>
+                </p>
+                <a href={img(a, p.path)} target="_blank" rel="noreferrer">
+                  <img
+                    src={img(a, p.path)}
+                    alt={p.title}
+                    loading="lazy"
+                    className="mt-2 max-h-80 rounded-lg border border-gray-200"
+                  />
+                </a>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+      {a.images.length > 0 && (
+        <section>
+          <h2 className="mb-3 text-sm font-medium text-gray-700">Gallery</h2>
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {a.images.map((path) => (
+              <li key={path}>
+                <a href={img(a, path)} target="_blank" rel="noreferrer" title={path}>
+                  <img
+                    src={img(a, path)}
+                    alt={path.split('/').pop()}
+                    loading="lazy"
+                    className="aspect-video w-full rounded-lg border border-gray-200 bg-gray-100 object-cover"
+                  />
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
   )
 }
 

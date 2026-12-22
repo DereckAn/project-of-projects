@@ -62,6 +62,8 @@ query($owner: String!, $name: String!) {
       nodes { tagName name url publishedAt isPrerelease isDraft }
     }
     metadata: object(expression: "HEAD:.project-metadata.mdx") { ... on Blob { text } }
+    images: object(expression: "HEAD:proj-images") { ... on Tree { entries { name type } } }
+    progress: object(expression: "HEAD:proj-images/progress") { ... on Tree { entries { name type } } }
   }
 }"#;
 
@@ -85,6 +87,19 @@ pub struct Activity {
     pub pull_requests: Vec<PullRequest>,
     pub release_count: u32,
     pub releases: Vec<Release>,
+    /// Image files directly in `proj-images/`, as repo paths (e.g. `proj-images/shot1.webp`).
+    pub images: Vec<String>,
+    /// `proj-images/progress/YYYY-MM-DD-<slug>.<ext>`, oldest first.
+    pub progress: Vec<ProgressImage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ProgressImage {
+    /// `YYYY-MM-DD` from the file name.
+    pub date: String,
+    /// The slug with dashes as spaces, e.g. `login page`.
+    pub title: String,
+    pub path: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -273,6 +288,23 @@ mod raw {
         pub pull_requests: Counted<PullRequest>,
         pub releases: Counted<Release>,
         pub metadata: Option<Blob>,
+        pub images: Option<Tree>,
+        pub progress: Option<Tree>,
+    }
+
+    #[derive(Deserialize)]
+    pub struct Tree {
+        /// Absent when the path is a file, not a folder.
+        #[serde(default)]
+        pub entries: Vec<Entry>,
+    }
+
+    #[derive(Deserialize)]
+    pub struct Entry {
+        pub name: String,
+        /// blob, tree or commit.
+        #[serde(rename = "type")]
+        pub kind: String,
     }
 
     #[derive(Deserialize)]
@@ -359,6 +391,49 @@ mod raw {
     }
 }
 
+/// The MIME type for an image file name, or None if it isn't an image the dashboard shows.
+pub fn image_mime(name: &str) -> Option<&'static str> {
+    let ext = name.rsplit_once('.')?.1.to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "avif" => "image/avif",
+        "svg" => "image/svg+xml",
+        _ => return None,
+    })
+}
+
+fn image_files(tree: Option<raw::Tree>) -> impl Iterator<Item = String> {
+    tree.map(|t| t.entries)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|e| e.kind == "blob" && image_mime(&e.name).is_some())
+        .map(|e| e.name)
+}
+
+/// Keeps `YYYY-MM-DD-<slug>.<ext>` names and sorts them by date (then name).
+fn progress_images(names: impl Iterator<Item = String>) -> Vec<ProgressImage> {
+    let mut out: Vec<ProgressImage> = names
+        .filter_map(|name| {
+            let date = name.get(..10)?;
+            let is_date = date.bytes().enumerate().all(|(i, b)| match i {
+                4 | 7 => b == b'-',
+                _ => b.is_ascii_digit(),
+            });
+            let slug = name.get(10..)?.strip_prefix('-')?.rsplit_once('.')?.0;
+            (is_date && !slug.is_empty()).then(|| ProgressImage {
+                date: date.to_string(),
+                title: slug.replace('-', " "),
+                path: format!("proj-images/progress/{name}"),
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| (&a.date, &a.path).cmp(&(&b.date, &b.path)));
+    out
+}
+
 impl From<raw::Repository> for Activity {
     fn from(r: raw::Repository) -> Self {
         let (metadata, metadata_error) =
@@ -431,6 +506,10 @@ impl From<raw::Repository> for Activity {
                 .collect(),
             release_count: r.releases.total_count,
             releases: r.releases.nodes,
+            images: image_files(r.images)
+                .map(|name| format!("proj-images/{name}"))
+                .collect(),
+            progress: progress_images(image_files(r.progress)),
         }
     }
 }
@@ -459,7 +538,13 @@ mod tests {
                   "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "SUCCESS" } } }] } }
             ] },
             "releases": { "totalCount": 0, "nodes": [] },
-            "metadata": null
+            "metadata": null,
+            "images": { "entries": [
+                { "name": "cover.webp", "type": "blob" },
+                { "name": "README.md", "type": "blob" },
+                { "name": "progress", "type": "tree" }
+            ] },
+            "progress": null
         }))
         .unwrap();
         let a = Activity::from(raw);
@@ -470,5 +555,28 @@ mod tests {
         assert_eq!(a.pull_requests[0].checks.as_deref(), Some("SUCCESS"));
         assert!(a.metadata.is_none());
         assert!(a.metadata_error.unwrap().contains("da-proj --init"));
+        assert_eq!(a.images, ["proj-images/cover.webp"]);
+        assert!(a.progress.is_empty());
+    }
+
+    #[test]
+    fn progress_sorted_by_date() {
+        let names = [
+            "2026-12-01-login-page.webp",
+            "2026-03-15-first-sketch.png",
+            "notes.webp",
+            "2026-3-1-bad-date.webp",
+            "2026-06-30-.webp",
+        ];
+        let p = progress_images(names.iter().map(|n| n.to_string()));
+        let got: Vec<_> = p
+            .iter()
+            .map(|i| (i.date.as_str(), i.title.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            [("2026-03-15", "first sketch"), ("2026-12-01", "login page")]
+        );
+        assert_eq!(p[1].path, "proj-images/progress/2026-12-01-login-page.webp");
     }
 }
