@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CircleDot, FolderGit2, Inbox, LayoutDashboard, Lightbulb, RefreshCw } from 'lucide-react'
-import { useEffect } from 'react'
+import { CircleDot, CirclePlus, FolderGit2, Inbox, LayoutDashboard, Lightbulb, RefreshCw } from 'lucide-react'
+import { useEffect, useState } from 'react'
 
 import {
   Command,
@@ -12,6 +12,7 @@ import {
   CommandList,
   CommandSeparator,
 } from '@/components/ui/command'
+import { NewIssueDialog } from '@/components/new-issue'
 import { getJson, refreshAll } from '@/api'
 import { projectColor, repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
@@ -26,9 +27,11 @@ const PAGES = [
   { href: '/ideas', label: 'Ideas', icon: Lightbulb },
 ]
 
-/** ⌘K / Ctrl+K palette: jump to pages and projects, add an idea, refresh. */
+/** ⌘K / Ctrl+K palette: jump to pages and projects, add an issue or idea, refresh. */
 export function CommandPalette({ open, setOpen }: { open: boolean; setOpen: (open: boolean) => void }) {
   const queryClient = useQueryClient()
+  const [issueRepo, setIssueRepo] = useState<string | null>(null)
+  const [creating, setCreating] = useState(false)
   const projects = useQuery({
     queryKey: ['projects'],
     queryFn: () => getJson<Project[]>('/api/projects'),
@@ -50,6 +53,10 @@ export function CommandPalette({ open, setOpen }: { open: boolean; setOpen: (ope
     const [kind, arg] = value.split(':', 2) as [string, string]
     if (kind === 'go') window.location.href = arg
     if (kind === 'idea') window.location.href = `/projects/${arg}?tab=ideas`
+    if (kind === 'issue') {
+      setIssueRepo(arg)
+      setCreating(true)
+    }
     if (kind === 'refresh') {
       await refreshAll(queryClient)
     }
@@ -58,44 +65,54 @@ export function CommandPalette({ open, setOpen }: { open: boolean; setOpen: (ope
   const selected = projects.data ?? []
 
   return (
-    <CommandDialog open={open} onOpenChange={setOpen} title="Command palette">
-      <Command onAction={(value) => run(String(value))}>
-        <CommandInput placeholder="Search pages, projects and actions…" />
-        <CommandEmpty>No results.</CommandEmpty>
-        <CommandList>
-          <CommandGroup heading="Pages">
-            {PAGES.map(({ href, label, icon: Icon }) => (
-              <CommandItem key={href} value={`go:${href}`}>
-                <Icon /> {label}
+    <>
+      <CommandDialog open={open} onOpenChange={setOpen} title="Command palette">
+        <Command onAction={(value) => run(String(value))}>
+          <CommandInput placeholder="Search pages, projects and actions…" />
+          <CommandEmpty>No results.</CommandEmpty>
+          <CommandList>
+            <CommandGroup heading="Pages">
+              {PAGES.map(({ href, label, icon: Icon }) => (
+                <CommandItem key={href} value={`go:${href}`}>
+                  <Icon /> {label}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+            {selected.length > 0 && (
+              <>
+                <CommandSeparator />
+                <CommandGroup heading="Projects">
+                  {selected.map(({ repo }) => (
+                    <CommandItem key={repo} value={`go:/projects/${repo}`}>
+                      <span className={cn('size-2 rounded-full', projectColor(repo).dot)} />
+                      {repoName(repo)}
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              </>
+            )}
+            <CommandSeparator />
+            <CommandGroup heading="Actions">
+              <CommandItem value="refresh:">
+                <RefreshCw /> Refresh from GitHub
               </CommandItem>
-            ))}
-          </CommandGroup>
-          {selected.length > 0 && (
-            <>
-              <CommandSeparator />
-              <CommandGroup heading="Projects">
-                {selected.map(({ repo }) => (
-                  <CommandItem key={repo} value={`go:/projects/${repo}`}>
-                    <span className={cn('size-2 rounded-full', projectColor(repo).dot)} />
-                    {repoName(repo)}
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            </>
-          )}
-          <CommandSeparator />
-          <CommandGroup heading="Actions">
-            <CommandItem value="refresh:">
-              <RefreshCw /> Refresh from GitHub
-            </CommandItem>
-            {selected.map(({ repo }) => (
-              <CommandItem key={repo} value={`idea:${repo}`}>
-                <Lightbulb /> New idea in {repoName(repo)}
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        </CommandList>
-      </Command>
-    </CommandDialog>
+              {selected.map(({ repo }) => (
+                <CommandItem key={repo} value={`issue:${repo}`}>
+                  <CirclePlus /> New issue in {repoName(repo)}
+                </CommandItem>
+              ))}
+              {selected.map(({ repo }) => (
+                <CommandItem key={repo} value={`idea:${repo}`}>
+                  <Lightbulb /> New idea in {repoName(repo)}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </CommandDialog>
+      {issueRepo && (
+        <NewIssueDialog key={issueRepo} repo={issueRepo} open={creating} setOpen={setCreating} />
+      )}
+    </>
   )
 }

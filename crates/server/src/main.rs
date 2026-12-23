@@ -8,10 +8,10 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use pop_core::activity::{self, Activity, CommitDiff};
+use pop_core::activity::{self, Activity, CommitDiff, Label};
 use pop_core::gh::{self, GhError};
 use pop_core::ideas::{self, Idea};
-use pop_core::issues::{self, IssueDetail, RepoIssue};
+use pop_core::issues::{self, IssueDetail, NewIssue, RepoIssue};
 use pop_core::notifications::{self, Notification};
 use pop_core::overview::{self, Overview};
 use pop_core::store::{self, StoreError};
@@ -68,6 +68,11 @@ async fn main() {
         .route(
             "/api/projects/{owner}/{repo}/ideas",
             axum::routing::post(create_idea),
+        )
+        .route("/api/projects/{owner}/{repo}/labels", get(repo_labels))
+        .route(
+            "/api/projects/{owner}/{repo}/issues",
+            axum::routing::post(create_issue),
         )
         .route(
             "/api/projects/{owner}/{repo}/issues/{number}",
@@ -322,7 +327,7 @@ struct IdeaBody {
 async fn create_idea(
     Path((owner, repo)): Path<(String, String)>,
     Json(idea): Json<IdeaBody>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
+) -> Result<(StatusCode, Json<NewIssue>), ApiError> {
     let title = idea.title.trim();
     if title.is_empty() {
         return Err(ApiError(
@@ -330,11 +335,40 @@ async fn create_idea(
             "title is required".into(),
         ));
     }
-    let (number, url) = ideas::create(&format!("{owner}/{repo}"), title, idea.body.trim()).await?;
-    Ok((
-        StatusCode::CREATED,
-        Json(json!({ "number": number, "url": url })),
-    ))
+    let issue = ideas::create(&format!("{owner}/{repo}"), title, idea.body.trim()).await?;
+    Ok((StatusCode::CREATED, Json(issue)))
+}
+
+#[derive(Deserialize)]
+struct NewIssueBody {
+    title: String,
+    #[serde(default)]
+    body: String,
+    #[serde(default)]
+    labels: Vec<String>,
+}
+
+/// Opens an issue; 201 with its number and URL.
+async fn create_issue(
+    Path((owner, repo)): Path<(String, String)>,
+    Json(issue): Json<NewIssueBody>,
+) -> Result<(StatusCode, Json<NewIssue>), ApiError> {
+    let title = issue.title.trim();
+    if title.is_empty() {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "title is required".into(),
+        ));
+    }
+    let repo = format!("{owner}/{repo}");
+    let created = issues::create(&repo, title, issue.body.trim(), &issue.labels).await?;
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
+async fn repo_labels(
+    Path((owner, repo)): Path<(String, String)>,
+) -> Result<Json<Vec<Label>>, ApiError> {
+    Ok(Json(issues::labels(&format!("{owner}/{repo}")).await?))
 }
 
 #[derive(Deserialize)]

@@ -233,8 +233,12 @@ pub async fn rest<T: DeserializeOwned>(path: &str) -> Result<T, GhError> {
 }
 
 /// Runs a REST call that changes something on GitHub, with an optional JSON `body`, then
-/// drops the cache because what it holds may be out of date.
-pub(crate) async fn write(method: &str, path: &str, body: Option<Value>) -> Result<(), GhError> {
+/// drops the cache because what it holds may be out of date. Returns the response body.
+pub(crate) async fn send(
+    method: &str,
+    path: &str,
+    body: Option<Value>,
+) -> Result<Vec<u8>, GhError> {
     let mut args = vec!["api", "--method", method, path];
     if body.is_some() {
         args.extend(["--input", "-"]);
@@ -243,10 +247,15 @@ pub(crate) async fn write(method: &str, path: &str, body: Option<Value>) -> Resu
     let out = run(&args, stdin.as_bytes()).await?;
     clear_cache();
     if out.status.success() {
-        Ok(())
+        Ok(out.stdout)
     } else {
         Err(rest_error(&String::from_utf8_lossy(&out.stderr)))
     }
+}
+
+/// [`send`], for calls whose response doesn't matter.
+pub(crate) async fn write(method: &str, path: &str, body: Option<Value>) -> Result<(), GhError> {
+    send(method, path, body).await.map(drop)
 }
 
 /// Turns a REST call's output into `T` or a `GhError`.

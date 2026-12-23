@@ -1,11 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
-import { CircleDot, ExternalLink, GitPullRequest, Lightbulb, Lock, Tag } from 'lucide-react'
+import { CircleDot, ExternalLink, GitPullRequest, Lightbulb, Lock, Plus, Tag } from 'lucide-react'
+import { useState } from 'react'
 
 import { AppShell, Notice, ProjectChip, RefreshButton, StatCard } from '@/components/app-shell'
 import { type Issue, IssueRows } from '@/components/issue-row'
+import { NewIssueDialog } from '@/components/new-issue'
 import { PersonAvatar } from '@/components/person-avatar'
 import { Badge } from '@/components/ui/badge'
-import { buttonVariants } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -82,6 +84,7 @@ type Release = {
 const date = (iso: string) => new Date(iso).toLocaleDateString()
 
 export default function ProjectPage({ repo }: { repo: string }) {
+  const [creating, setCreating] = useState(false)
   const activity = useQuery({
     queryKey: ['activity', repo],
     queryFn: () => getJson<Activity>(`/api/projects/${repo}`),
@@ -97,7 +100,14 @@ export default function ProjectPage({ repo }: { repo: string }) {
           / <span className="text-foreground">{repoName(repo)}</span>
         </span>
       }
-      actions={<RefreshButton />}
+      actions={
+        <>
+          <Button size="sm" onClick={() => setCreating(true)}>
+            <Plus /> New issue
+          </Button>
+          <RefreshButton />
+        </>
+      }
     >
       {activity.isPending && (
         <div className="flex flex-col gap-3">
@@ -110,6 +120,7 @@ export default function ProjectPage({ repo }: { repo: string }) {
         <Notice tone="error">{activity.error.message}</Notice>
       )}
       {activity.data && <Body a={activity.data} />}
+      <NewIssueDialog repo={repo} open={creating} setOpen={setCreating} />
     </AppShell>
   )
 }
