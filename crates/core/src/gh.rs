@@ -119,20 +119,25 @@ impl Cache {
 /// seconds (default 60). Only successful responses are cached.
 pub async fn graphql<T: DeserializeOwned>(query: &str, vars: Value) -> Result<T, GhError> {
     let key = format!("{query}\n{vars}");
-    let cached = CACHE.lock().unwrap().get(&key, Instant::now());
-    let data = match cached {
-        Some((data, fetched)) => {
-            note_sync(fetched);
-            data
-        }
-        None => {
-            let data: Value = graphql_fresh(query, vars).await?;
-            CACHE.lock().unwrap().put(key, data.clone(), Instant::now());
-            note_sync(SystemTime::now());
-            data
-        }
-    };
+    let data = cached(key, graphql_fresh(query, vars)).await?;
     serde_json::from_value(data).map_err(|e| GhError::Other(format!("unexpected data: {e}")))
+}
+
+/// The cached value for `key`, or else the result of `fetch`, which is then cached.
+async fn cached(
+    key: String,
+    fetch: impl Future<Output = Result<Value, GhError>>,
+) -> Result<Value, GhError> {
+    // Its own statement, so the lock is released before `fetch` runs.
+    let hit = CACHE.lock().unwrap().get(&key, Instant::now());
+    if let Some((data, fetched)) = hit {
+        note_sync(fetched);
+        return Ok(data);
+    }
+    let data = fetch.await?;
+    CACHE.lock().unwrap().put(key, data.clone(), Instant::now());
+    note_sync(SystemTime::now());
+    Ok(data)
 }
 
 /// Reads the same `fields` of every repo (`owner/name`) in one cached GraphQL query, in
@@ -210,25 +215,28 @@ pub async fn graphql_fresh<T: DeserializeOwned>(query: &str, vars: Value) -> Res
 /// Runs `gh api <path>` (REST, GET) and parses the JSON body as `T`, through the same
 /// cache as [`graphql`].
 pub async fn rest<T: DeserializeOwned>(path: &str) -> Result<T, GhError> {
-    let key = format!("rest {path}");
-    let cached = CACHE.lock().unwrap().get(&key, Instant::now());
-    let body = match cached {
-        Some((body, fetched)) => {
-            note_sync(fetched);
-            body
+    let body = cached(format!("rest {path}"), async {
+        let out = run(&["api", path], b"").await?;
+        parse_rest(
+            out.status.success(),
+            &out.stdout,
+            &String::from_utf8_lossy(&out.stderr),
+        )
+    })
+    .await?;
+    serde_json::from_value(body).map_err(|e| GhError::Other(format!("unexpected data: {e}")))
+}
+
+/// Like [`rest`], for a response that is text in the `accept` media type.
+pub async fn rest_text(path: &str, accept: &str) -> Result<String, GhError> {
+    let body = cached(format!("rest {accept} {path}"), async {
+        let out = run(&["api", path, "-H", &format!("Accept: {accept}")], b"").await?;
+        if !out.status.success() {
+            return Err(rest_error(&String::from_utf8_lossy(&out.stderr)));
         }
-        None => {
-            let out = run(&["api", path], b"").await?;
-            let body: Value = parse_rest(
-                out.status.success(),
-                &out.stdout,
-                &String::from_utf8_lossy(&out.stderr),
-            )?;
-            CACHE.lock().unwrap().put(key, body.clone(), Instant::now());
-            note_sync(SystemTime::now());
-            body
-        }
-    };
+        Ok(Value::from(String::from_utf8_lossy(&out.stdout)))
+    })
+    .await?;
     serde_json::from_value(body).map_err(|e| GhError::Other(format!("unexpected data: {e}")))
 }
 
@@ -267,6 +275,8 @@ fn parse_rest<T: DeserializeOwned>(
     if !success {
         return Err(rest_error(stderr));
     }
+    // "204 No Content", e.g. the contributors of an empty repo.
+    let stdout = if stdout.is_empty() { b"null" } else { stdout };
     serde_json::from_slice(stdout).map_err(|e| GhError::Other(format!("unexpected response: {e}")))
 }
 

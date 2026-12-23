@@ -14,6 +14,7 @@ use pop_core::ideas::{self, Idea};
 use pop_core::issues::{self, IssueDetail, NewIssue, RepoIssue};
 use pop_core::notifications::{self, Notification};
 use pop_core::overview::{self, Overview};
+use pop_core::project::{self, ProjectOverview};
 use pop_core::store::{self, StoreError};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -68,6 +69,10 @@ async fn main() {
         .route(
             "/api/projects/{owner}/{repo}/ideas",
             axum::routing::post(create_idea),
+        )
+        .route(
+            "/api/projects/{owner}/{repo}/overview",
+            get(project_overview),
         )
         .route("/api/projects/{owner}/{repo}/labels", get(repo_labels))
         .route(
@@ -255,6 +260,15 @@ async fn project_activity(
 ) -> Result<Json<Activity>, ApiError> {
     r.apply();
     Ok(Json(activity::activity(&format!("{owner}/{repo}")).await?))
+}
+
+/// README, milestones and repo properties.
+async fn project_overview(
+    Path((owner, repo)): Path<(String, String)>,
+    Query(r): Query<Refresh>,
+) -> Result<Json<ProjectOverview>, ApiError> {
+    r.apply();
+    Ok(Json(project::overview(&format!("{owner}/{repo}")).await?))
 }
 
 async fn commit_diff(
