@@ -1,9 +1,12 @@
-import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, Download, ExternalLink, Package as PackageIcon } from 'lucide-react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { ChevronDown, Download, ExternalLink, Package as PackageIcon, Plus } from 'lucide-react'
+import { useState } from 'react'
 
 import { Notice } from '@/components/app-shell'
 import { CopyButton } from '@/components/copy-button'
+import { NewReleaseDialog } from '@/components/new-release'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { fileSize } from '@/lib/utils'
 
@@ -61,6 +64,10 @@ function installCommand(p: Package, repo: string): string | null {
 
 /** The project page's Releases tab: every version with its files, then the packages. */
 export function ProjectReleases({ repo }: { repo: string }) {
+  const queryClient = useQueryClient()
+  const [creating, setCreating] = useState(false)
+  // Changing it empties the form.
+  const [formKey, setFormKey] = useState(0)
   const published = useQuery({
     queryKey: ['project-releases', repo],
     queryFn: () => getJson<Published>(`/api/projects/${repo}/releases`),
@@ -81,6 +88,21 @@ export function ProjectReleases({ repo }: { repo: string }) {
   return (
     <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-3">
+        <Button size="sm" className="self-end" onClick={() => setCreating(true)}>
+          <Plus /> New release
+        </Button>
+        <NewReleaseDialog
+          key={formKey}
+          repo={repo}
+          open={creating}
+          setOpen={setCreating}
+          onCreated={() => {
+            setCreating(false)
+            setFormKey((k) => k + 1)
+            // The server dropped its cache, so this shows the new version everywhere.
+            queryClient.invalidateQueries()
+          }}
+        />
         {releases.length === 0 ? (
           <p className="text-sm text-muted-foreground">No releases yet.</p>
         ) : (

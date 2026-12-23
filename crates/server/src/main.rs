@@ -3,7 +3,8 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use axum::extract::{Path, Query, State};
+use axum::extract::multipart::{Multipart, MultipartError};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -18,11 +19,12 @@ use pop_core::issues::{self, IssueDetail, NewIssue, RepoIssue};
 use pop_core::notifications::{self, Notification};
 use pop_core::overview::{self, Overview};
 use pop_core::project::{self, ProjectOverview};
-use pop_core::releases::{self, Published};
+use pop_core::releases::{self, NewRelease, Published};
 use pop_core::store::{self, StoreError};
 use pop_core::timeline;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio::io::AsyncWriteExt;
 use tower_http::services::{ServeDir, ServeFile};
 
 struct AppState {
@@ -82,7 +84,10 @@ async fn main() {
         .route("/api/projects/{owner}/{repo}/events", get(project_events))
         .route(
             "/api/projects/{owner}/{repo}/releases",
-            get(project_releases),
+            // Release files can be large, so no body limit; they're streamed to disk.
+            get(project_releases)
+                .post(create_release)
+                .layer(DefaultBodyLimit::disable()),
         )
         .route("/api/projects/{owner}/{repo}/labels", get(repo_labels))
         .route(
@@ -115,6 +120,7 @@ async fn main() {
             axum::routing::post(read_notification),
         )
         .layer(axum::middleware::from_fn(synced_header))
+        .layer(axum::middleware::from_fn(same_origin_writes))
         .with_state(state)
         .fallback_service(web);
 
@@ -156,6 +162,24 @@ async fn synced_header(req: axum::extract::Request, next: axum::middleware::Next
         );
     }
     res
+}
+
+/// Refuses writes that another website's page sends to this server: a form there can POST
+/// (with files) without asking, and would publish with the user's login. Browsers always
+/// send `sec-fetch-site`; curl and other tools don't, and are let through.
+async fn same_origin_writes(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let foreign = req
+        .headers()
+        .get("sec-fetch-site")
+        .is_some_and(|site| site != "same-origin" && site != "none");
+    if foreign && !req.method().is_safe() {
+        return ApiError(
+            StatusCode::FORBIDDEN,
+            "writes from other sites are not allowed".into(),
+        )
+        .into_response();
+    }
+    next.run(req).await
 }
 
 /// Drops the GitHub cache; the UI then refetches everything on screen.
@@ -304,6 +328,78 @@ async fn project_releases(
 ) -> Result<Json<Published>, ApiError> {
     r.apply();
     Ok(Json(releases::published(&format!("{owner}/{repo}")).await?))
+}
+
+/// A new private folder for one release's files, deleted when dropped.
+struct UploadDir(PathBuf);
+
+impl UploadDir {
+    fn new() -> std::io::Result<Self> {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let path = std::env::temp_dir().join(format!("pop-release-{}-{nanos}", std::process::id()));
+        let mut dir = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut dir, 0o700);
+        dir.create(&path)?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for UploadDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Publishes a release from a multipart form: `tag`, `title`, `notes`, `draft` and
+/// `prerelease` (`true`), and any number of `files`. 201 with its URL.
+async fn create_release(
+    Path((owner, repo)): Path<(String, String)>,
+    mut form: Multipart,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let bad = |msg: String| ApiError(StatusCode::BAD_REQUEST, msg);
+    let dir = UploadDir::new()?;
+    let mut new = NewRelease::default();
+    let mut files = Vec::new();
+    while let Some(mut field) = form.next_field().await? {
+        match field.name().unwrap_or_default() {
+            "tag" => new.tag = field.text().await?.trim().to_string(),
+            "title" => new.title = field.text().await?.trim().to_string(),
+            "notes" => new.notes = field.text().await?,
+            "draft" => new.draft = field.text().await? == "true",
+            "prerelease" => new.prerelease = field.text().await? == "true",
+            "files" => {
+                let given = field.file_name().unwrap_or_default().to_string();
+                let name = releases::asset_name(&given)
+                    .ok_or_else(|| bad(format!("`{given}` is not a usable file name")))?;
+                let path = dir.0.join(&name);
+                if files.contains(&path) {
+                    return Err(bad(format!("two files would be named `{name}`")));
+                }
+                let mut file = tokio::fs::File::create_new(&path).await?;
+                while let Some(chunk) = field.chunk().await? {
+                    file.write_all(&chunk).await?;
+                }
+                file.flush().await?;
+                files.push(path);
+            }
+            _ => {}
+        }
+    }
+    if new.tag.is_empty() {
+        return Err(bad("tag is required".into()));
+    }
+    // Its own task, so closing the page doesn't stop the upload to GitHub halfway.
+    let url = tokio::spawn(async move {
+        let url = releases::create(&format!("{owner}/{repo}"), &new, &files).await;
+        drop(dir);
+        url
+    })
+    .await
+    .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    Ok((StatusCode::CREATED, Json(json!({ "url": url }))))
 }
 
 async fn commit_diff(
@@ -579,6 +675,22 @@ impl From<GhError> for ApiError {
             StatusCode::BAD_GATEWAY
         };
         Self(status, e.to_string())
+    }
+}
+
+impl From<MultipartError> for ApiError {
+    fn from(e: MultipartError) -> Self {
+        Self(e.status(), e.body_text())
+    }
+}
+
+/// Saving an upload failed, e.g. the disk is full.
+impl From<std::io::Error> for ApiError {
+    fn from(e: std::io::Error) -> Self {
+        Self(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("can't save the upload: {e}"),
+        )
     }
 }
 
