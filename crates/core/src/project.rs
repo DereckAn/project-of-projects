@@ -11,6 +11,8 @@ query($owner: String!, $name: String!) {
     createdAt
     pushedAt
     stargazerCount
+    openIssues: issues(states: OPEN) { totalCount }
+    closedIssues: issues(states: CLOSED) { totalCount }
     licenseInfo { name }
     repositoryTopics(first: 20) { nodes { topic { name } } }
     languages(first: 10, orderBy: {field: SIZE, direction: DESC}) {
@@ -51,6 +53,8 @@ pub struct ProjectOverview {
     pub created_at: String,
     /// None if nothing was ever pushed.
     pub pushed_at: Option<String>,
+    pub open_issues: u32,
+    pub closed_issues: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -164,6 +168,8 @@ fn build(
         license: r.license_info.map(|l| l.name),
         created_at: r.created_at,
         pushed_at: r.pushed_at,
+        open_issues: r.open_issues.total_count,
+        closed_issues: r.closed_issues.total_count,
     }
 }
 
@@ -175,6 +181,8 @@ struct Repository {
     created_at: String,
     pushed_at: Option<String>,
     stargazer_count: u32,
+    open_issues: Count,
+    closed_issues: Count,
     license_info: Option<Named>,
     repository_topics: Nodes<Topic>,
     languages: Languages,
@@ -241,6 +249,7 @@ mod tests {
     fn flattens_properties_and_milestones() {
         let raw: Repository = serde_json::from_value(json!({
             "createdAt": "c", "pushedAt": null, "stargazerCount": 3,
+            "openIssues": { "totalCount": 2 }, "closedIssues": { "totalCount": 5 },
             "licenseInfo": { "name": "MIT License" },
             "repositoryTopics": { "nodes": [{ "topic": { "name": "rust" } }] },
             "languages": { "totalSize": 300, "edges": [
@@ -259,6 +268,7 @@ mod tests {
         assert_eq!(v["languages"][0]["percent"], 66.7);
         assert_eq!(v["languages"][1]["percent"], 33.3);
         assert_eq!(v["topics"], json!(["rust"]));
+        assert_eq!(v["closedIssues"], 5);
         assert_eq!(v["license"], "MIT License");
         assert_eq!(v["contributors"][0]["avatarUrl"], "a");
         assert_eq!(v["milestones"][0]["openIssues"], 1);

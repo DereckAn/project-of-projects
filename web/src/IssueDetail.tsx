@@ -4,7 +4,9 @@ import { useState } from 'react'
 
 import { AppShell, Notice, RefreshButton } from '@/components/app-shell'
 import { type Issue, LabelBadge } from '@/components/issue-row'
+import { Markdown } from '@/components/markdown'
 import { PersonAvatar } from '@/components/person-avatar'
+import { Property } from '@/components/property'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
@@ -220,15 +222,6 @@ function Detail({ repo, i }: { repo: string; i: IssueDetail }) {
   )
 }
 
-function Property({ name, children }: { name: string; children: React.ReactNode }) {
-  return (
-    <div className="min-w-0">
-      <dt className="mb-1.5 text-xs text-muted-foreground">{name}</dt>
-      <dd>{children || <span className="text-muted-foreground">None</span>}</dd>
-    </div>
-  )
-}
-
 function StateIcon({ state }: { state: 'OPEN' | 'CLOSED' }) {
   return state === 'OPEN' ? (
     <CircleDot className="size-4 shrink-0 text-emerald-400" aria-label="Open" />
@@ -265,11 +258,6 @@ function LinkedIssue({ link }: { link: IssueLink }) {
       </span>
     </a>
   )
-}
-
-/** HTML from GitHub's `bodyHTML`, which GitHub renders from Markdown and sanitizes. */
-function Markdown({ html }: { html: string }) {
-  return <div className="markdown" dangerouslySetInnerHTML={{ __html: html }} />
 }
 
 function TimelineEntry({ t, now }: { t: TimelineItem; now: number }) {

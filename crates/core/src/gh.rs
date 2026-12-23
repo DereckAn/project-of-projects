@@ -303,7 +303,7 @@ pub async fn raw_file(repo: &str, path: &str) -> Result<Vec<u8>, GhError> {
     let out = run(
         &[
             "api",
-            &format!("repos/{repo}/contents/{path}"),
+            &format!("repos/{repo}/contents/{}", encode_path(path)),
             "-H",
             "Accept: application/vnd.github.raw",
         ],
@@ -314,6 +314,20 @@ pub async fn raw_file(repo: &str, path: &str) -> Result<Vec<u8>, GhError> {
         return Err(rest_error(&String::from_utf8_lossy(&out.stderr)));
     }
     Ok(out.stdout)
+}
+
+/// Percent-encodes everything but `/` and unreserved characters, so a file name with a
+/// space, `?` or `#` stays part of the path.
+fn encode_path(path: &str) -> String {
+    let mut out = String::new();
+    for b in path.bytes() {
+        match b {
+            b'/' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            _ if b.is_ascii_alphanumeric() => out.push(b as char),
+            _ => out += &format!("%{b:02X}"),
+        }
+    }
+    out
 }
 
 /// Spawns `gh` with `args`, writes `stdin` to it and waits for it to finish.
@@ -568,6 +582,14 @@ pub async fn metadata(repo: &str) -> Result<Result<meta::Metadata, meta::MetaErr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn encodes_file_names() {
+        assert_eq!(
+            encode_path(".github/my pic?#é.png"),
+            ".github/my%20pic%3F%23%C3%A9.png"
+        );
+    }
 
     #[test]
     fn cache_expires_after_ttl() {

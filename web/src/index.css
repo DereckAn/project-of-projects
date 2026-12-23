@@ -130,7 +130,7 @@
     @apply font-sans;
     }
 }
-/* HTML that GitHub rendered from Markdown (issue bodies and comments). */
+/* HTML that GitHub rendered from Markdown (READMEs, issue bodies and comments). */
 @layer components {
   .markdown {
     @apply text-sm leading-6 break-words;
