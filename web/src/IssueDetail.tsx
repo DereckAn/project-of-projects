@@ -10,6 +10,7 @@ import { Property } from '@/components/property'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
+import { dueDate } from '@/lib/calendar'
 import { issueHref, issueNeighbors } from '@/lib/issue'
 import { repoName } from '@/lib/project'
 import { cn, timeAgo } from '@/lib/utils'
@@ -208,7 +209,7 @@ function Detail({ repo, i }: { repo: string; i: IssueDetail }) {
                   </a>
                   {i.milestone.dueOn && (
                     <span className="block text-xs text-muted-foreground">
-                      due {new Date(i.milestone.dueOn).toLocaleDateString()}
+                      due {dueDate(i.milestone.dueOn)}
                     </span>
                   )}
                 </>
