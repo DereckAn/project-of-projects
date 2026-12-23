@@ -31,7 +31,8 @@ Non-goals for now: hosting it online, multi-user, a database.
 │                        │     ├─ store.rs reads/writes projects.toml
 │                        │     ├─ activity.rs one query per project: commits, issues, PRs, releases
 │                        │     ├─ overview.rs one query for all selected projects: numbers, failing CI, recent activity
-│                        │     └─ ideas.rs    `idea` issues: create (gh issue create), list across projects
+│                        │     ├─ ideas.rs    `idea` issues: create (gh issue create), list across projects
+│                        │     └─ notifications.rs GitHub notifications of the selected projects: list, mark read
 └────────────────────────┴───────────────────────────────┘
                             │
                       GitHub (through the user's `gh` login)
@@ -88,7 +89,7 @@ Private repos can't use raw GitHub URLs from the browser, so the server fetches 
 
 ```
 Cargo.toml              # workspace
-crates/core/src/{lib,gh,meta,store,activity,overview,ideas}.rs   # package `pop-core` ("core" would shadow Rust's built-in crate)
+crates/core/src/{lib,gh,meta,store,activity,overview,ideas,notifications}.rs   # package `pop-core` ("core" would shadow Rust's built-in crate)
 crates/server/src/main.rs
 crates/mcp/src/main.rs
 web/                    # Vite app (bun); `bun run build` → web/dist, served by the server
@@ -124,6 +125,9 @@ pinned = true           # optional, shows first
 | `GET /api/projects/{owner}/{repo}/commits/{sha}` | Commit diff |
 | `POST /api/projects/{owner}/{repo}/ideas` `{title, body}` | Creates an `idea` issue (and the `idea` label if missing) |
 | `GET /api/ideas` | Open `idea` issues across the selected projects, newest first |
+| `GET /api/notifications` | Unread GitHub notifications of the selected projects, newest first; `?all` includes read ones |
+| `POST /api/notifications/{id}/read` | Marks one notification as read on GitHub |
+| `POST /api/notifications/read` | Marks all notifications of the selected projects as read (other repos are left alone) |
 | `GET /api/img/{owner}/{repo}/{*path}` | Image bytes (proxied) |
 | `GET /api/projects/{owner}/{repo}/releases` | Releases with their files, and the repo's GitHub Packages |
 | `POST /api/projects/{owner}/{repo}/releases` (multipart: tag, notes, files) | Creates a release with `gh release create` |

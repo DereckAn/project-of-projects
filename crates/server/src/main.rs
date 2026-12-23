@@ -11,6 +11,7 @@ use axum::{Json, Router};
 use pop_core::activity::{self, Activity, CommitDiff};
 use pop_core::gh::{self, GhError};
 use pop_core::ideas::{self, Idea};
+use pop_core::notifications::{self, Notification};
 use pop_core::overview::{self, Overview};
 use pop_core::store::{self, StoreError};
 use serde::Deserialize;
@@ -66,6 +67,15 @@ async fn main() {
         .route(
             "/api/projects/{owner}/{repo}/ideas",
             axum::routing::post(create_idea),
+        )
+        .route("/api/notifications", get(list_notifications))
+        .route(
+            "/api/notifications/read",
+            axum::routing::post(read_all_notifications),
+        )
+        .route(
+            "/api/notifications/{id}/read",
+            axum::routing::post(read_notification),
         )
         .layer(axum::middleware::from_fn(synced_header))
         .with_state(state)
@@ -315,6 +325,35 @@ async fn create_idea(
         StatusCode::CREATED,
         Json(json!({ "number": number, "url": url })),
     ))
+}
+
+/// `?all` also returns notifications that are already read.
+#[derive(Deserialize)]
+struct NotificationsQuery {
+    all: Option<String>,
+}
+
+/// Notifications of the selected projects, newest first; unread only by default.
+async fn list_notifications(
+    State(s): State<Shared>,
+    Query(r): Query<Refresh>,
+    Query(q): Query<NotificationsQuery>,
+) -> Result<Json<Vec<Notification>>, ApiError> {
+    r.apply();
+    let repos: Vec<String> = store::load(&s.store)?.into_iter().map(|p| p.repo).collect();
+    Ok(Json(notifications::list(&repos, q.all.is_some()).await?))
+}
+
+async fn read_notification(Path(id): Path<u64>) -> Result<StatusCode, ApiError> {
+    notifications::mark_read(id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Marks everything in the selected projects as read; other repos are left alone.
+async fn read_all_notifications(State(s): State<Shared>) -> Result<StatusCode, ApiError> {
+    let repos: Vec<String> = store::load(&s.store)?.into_iter().map(|p| p.repo).collect();
+    notifications::mark_all_read(&repos).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 fn repo_name(repo: &str) -> &str {
