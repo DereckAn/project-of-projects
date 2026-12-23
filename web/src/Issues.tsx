@@ -3,7 +3,7 @@ import { Search } from 'lucide-react'
 import { useState } from 'react'
 
 import { AppShell, Notice, PageHeader, RefreshButton } from '@/components/app-shell'
-import { type Issue, IssueRow } from '@/components/issue-row'
+import { type Issue, IssueRows } from '@/components/issue-row'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -105,9 +105,7 @@ export default function IssuesPage() {
           {shown.length > 0 && (
             <>
               <ul className="divide-y overflow-hidden rounded-lg bg-card ring-1 ring-foreground/10">
-                {shown.map((i) => (
-                  <IssueRow key={i.url} issue={i} repo={i.repo} />
-                ))}
+                <IssueRows issues={shown} chips />
               </ul>
               <p className="px-2 pt-3 pb-1 text-xs text-muted-foreground" aria-live="polite">
                 {shown.length === all.length ? all.length : `${shown.length} of ${all.length}`} open{' '}

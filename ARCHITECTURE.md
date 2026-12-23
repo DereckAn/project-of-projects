@@ -33,7 +33,7 @@ Non-goals for now: hosting it online, multi-user, a database.
 │                        │     ├─ activity.rs one query per project: commits, issues, PRs, releases
 │                        │     ├─ overview.rs one query for all selected projects: numbers, failing CI, recent activity
 │                        │     ├─ ideas.rs    `idea` issues: create (gh issue create), list across projects
-│                        │     ├─ issues.rs  issue search across the selected projects, one issue in full
+│                        │     ├─ issues.rs  issue search across the selected projects, one issue in full, comment, close and reopen
 │                        │     └─ notifications.rs GitHub notifications of the selected projects: list, mark read
 └────────────────────────┴───────────────────────────────┘
                             │
@@ -60,6 +60,8 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 **Inbox (`/inbox`).** `GET /api/notifications?all` → All / Unread / Mentions tabs grouped by day, with a detail pane. The sidebar's unread badge uses the same query. Marking as read updates GitHub first, then the page.
 
 **Issues (`/issues`).** `GET /api/issues?filter=` per tab (All, Assigned to me, Created by me, Mentions). The search box and the project and label filters run in the browser on that list.
+
+**Issue (`/projects/{owner}/{repo}/issues/{n}`).** One issue: body, sub-issues, activity, a properties panel, a comment box, and close / reopen. Bodies are HTML that GitHub already sanitized. Previous / next follow the list the issue was opened from, kept in the tab's `sessionStorage`.
 
 **Catalog (`/projects`).** `gh api graphql` → `viewer.repositories` (name, description, updatedAt, isPrivate, metadata blob, cover image path) → cards. One paginated query, so ~1 call for 100 repos.
 
@@ -130,6 +132,8 @@ pinned = true           # optional, shows first
 | `GET /api/projects/{owner}/{repo}` | Commits, issues, PRs, releases, metadata, images |
 | `GET /api/projects/{owner}/{repo}/commits/{sha}` | Commit diff |
 | `GET /api/projects/{owner}/{repo}/issues/{number}` | One issue: body as HTML (rendered by GitHub), labels, assignees, milestone, parent, sub-issues, and its comments and events, oldest first |
+| `PATCH /api/projects/{owner}/{repo}/issues/{number}` `{state}` | Closes (`closed`) or reopens (`open`) an issue |
+| `POST /api/projects/{owner}/{repo}/issues/{number}/comments` `{body}` | Comments on an issue (Markdown) |
 | `POST /api/projects/{owner}/{repo}/ideas` `{title, body}` | Creates an `idea` issue (and the `idea` label if missing) |
 | `GET /api/ideas` | Open `idea` issues across the selected projects, newest first |
 | `GET /api/issues?filter=` | Open issues across the selected projects (ideas included), last updated first; `filter` is `all` (default), `assigned`, `created` or `mentions` |

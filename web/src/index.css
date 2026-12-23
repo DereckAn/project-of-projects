@@ -130,3 +130,72 @@
     @apply font-sans;
     }
 }
+/* HTML that GitHub rendered from Markdown (issue bodies and comments). */
+@layer components {
+  .markdown {
+    @apply text-sm leading-6 break-words;
+  }
+  .markdown > * + *,
+  .markdown li > * + *,
+  .markdown blockquote > * + * {
+    @apply mt-3;
+  }
+  .markdown :is(h1, h2, h3, h4, h5, h6) {
+    @apply font-semibold;
+  }
+  .markdown > :is(h1, h2, h3):not(:first-child) {
+    @apply mt-6;
+  }
+  .markdown h1 {
+    @apply text-xl;
+  }
+  .markdown h2 {
+    @apply text-base;
+  }
+  .markdown a {
+    @apply text-sky-400 hover:underline;
+  }
+  .markdown ul {
+    @apply list-disc pl-6;
+  }
+  .markdown ol {
+    @apply list-decimal pl-6;
+  }
+  .markdown .contains-task-list {
+    @apply list-none pl-0;
+  }
+  .markdown input[type='checkbox'] {
+    @apply mr-1.5 align-middle;
+  }
+  .markdown blockquote,
+  .markdown .markdown-alert {
+    @apply border-l-2 pl-4 text-muted-foreground;
+  }
+  .markdown .markdown-alert-title {
+    @apply flex items-center gap-2 font-medium text-foreground;
+  }
+  .markdown .markdown-alert-title svg {
+    @apply fill-current;
+  }
+  .markdown code {
+    @apply rounded bg-muted px-1 py-0.5 font-mono text-[0.85em];
+  }
+  .markdown pre {
+    @apply overflow-x-auto rounded-lg bg-muted/60 p-3 font-mono text-xs leading-5;
+  }
+  .markdown pre code {
+    @apply bg-transparent p-0;
+  }
+  .markdown table {
+    @apply block w-max max-w-full overflow-x-auto;
+  }
+  .markdown :is(th, td) {
+    @apply border px-3 py-1.5 text-left;
+  }
+  .markdown :is(img, video) {
+    @apply inline-block max-w-full rounded-md;
+  }
+  .markdown summary {
+    @apply cursor-pointer;
+  }
+}

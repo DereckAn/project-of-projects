@@ -107,33 +107,16 @@ fn web_url(repo: &str, subject: &Subject) -> String {
 
 /// Marks one notification thread as read on GitHub.
 pub async fn mark_read(id: u64) -> Result<(), GhError> {
-    let res = write("PATCH", &format!("notifications/threads/{id}")).await;
-    gh::clear_cache();
-    res
+    gh::write("PATCH", &format!("notifications/threads/{id}"), None).await
 }
 
 /// Marks every notification of `repos` as read. Goes repo by repo because GitHub's
 /// global endpoint would also clear repos that aren't in the dashboard.
 pub async fn mark_all_read(repos: &[String]) -> Result<(), GhError> {
-    let mut res = Ok(());
     for repo in repos {
-        res = write("PUT", &format!("repos/{repo}/notifications")).await;
-        if res.is_err() {
-            break;
-        }
+        gh::write("PUT", &format!("repos/{repo}/notifications"), None).await?;
     }
-    // Even after a failure, some repos may already be marked.
-    gh::clear_cache();
-    res
-}
-
-async fn write(method: &str, path: &str) -> Result<(), GhError> {
-    let out = gh::run(&["api", "--method", method, path], b"").await?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(gh::rest_error(&String::from_utf8_lossy(&out.stderr)))
-    }
+    Ok(())
 }
 
 #[cfg(test)]

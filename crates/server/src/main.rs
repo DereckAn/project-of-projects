@@ -71,7 +71,11 @@ async fn main() {
         )
         .route(
             "/api/projects/{owner}/{repo}/issues/{number}",
-            get(issue_detail),
+            get(issue_detail).patch(update_issue),
+        )
+        .route(
+            "/api/projects/{owner}/{repo}/issues/{number}/comments",
+            axum::routing::post(comment_on_issue),
         )
         .route("/api/issues", get(list_issues))
         .route("/api/notifications", get(list_notifications))
@@ -358,6 +362,37 @@ async fn issue_detail(
     Ok(Json(
         issues::detail(&format!("{owner}/{repo}"), number).await?,
     ))
+}
+
+#[derive(Deserialize)]
+struct IssueUpdate {
+    state: issues::State,
+}
+
+/// Closes or reopens an issue.
+async fn update_issue(
+    Path((owner, repo, number)): Path<(String, String, u32)>,
+    Json(update): Json<IssueUpdate>,
+) -> Result<StatusCode, ApiError> {
+    issues::set_state(&format!("{owner}/{repo}"), number, update.state).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct CommentBody {
+    body: String,
+}
+
+async fn comment_on_issue(
+    Path((owner, repo, number)): Path<(String, String, u32)>,
+    Json(comment): Json<CommentBody>,
+) -> Result<StatusCode, ApiError> {
+    let body = comment.body.trim();
+    if body.is_empty() {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "body is required".into()));
+    }
+    issues::comment(&format!("{owner}/{repo}"), number, body).await?;
+    Ok(StatusCode::CREATED)
 }
 
 /// `?all` also returns notifications that are already read.
