@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label'
 import { PersonAvatar } from '@/components/person-avatar'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
+import { issueHref } from '@/lib/issue'
 import { projectColor, repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
 
@@ -80,7 +81,7 @@ export default function IdeasPage() {
                       <Lightbulb className="size-4 shrink-0 self-center text-amber-400" />
                       <span className="w-12 shrink-0 font-mono text-xs text-muted-foreground">#{i.number}</span>
                       <div className="min-w-0 flex-1">
-                        <a href={i.url} target="_blank" rel="noreferrer" className="font-medium hover:underline">
+                        <a href={issueHref(i.repo, i.number)} className="font-medium hover:underline">
                           {i.title}
                         </a>
                         {i.body && (

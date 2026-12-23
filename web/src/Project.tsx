@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { CircleDot, ExternalLink, GitPullRequest, Lightbulb, Lock, Tag } from 'lucide-react'
 
 import { AppShell, Notice, ProjectChip, RefreshButton, StatCard } from '@/components/app-shell'
-import { type Issue, IssueRow } from '@/components/issue-row'
+import { type Issue, IssueRows } from '@/components/issue-row'
 import { PersonAvatar } from '@/components/person-avatar'
 import { Badge } from '@/components/ui/badge'
 import { buttonVariants } from '@/components/ui/button'
@@ -238,6 +238,7 @@ function Ideas({ a }: { a: Activity }) {
         <Empty>No ideas yet.</Empty>
       ) : (
         <IssueList
+          repo={a.nameWithOwner}
           items={a.ideas}
           total={a.openIdeaCount}
           more={`${a.url}/issues?q=is%3Aissue+is%3Aopen+label%3Aidea`}
@@ -254,6 +255,7 @@ function Issues({ a }: { a: Activity }) {
   if (issues.length === 0) return <Empty>No open issues.</Empty>
   return (
     <IssueList
+      repo={a.nameWithOwner}
       items={issues}
       total={a.openIssueCount - a.openIdeaCount}
       more={`${a.url}/issues`}
@@ -263,11 +265,13 @@ function Issues({ a }: { a: Activity }) {
 }
 
 function IssueList({
+  repo,
   items,
   total,
   more,
   moreLabel,
 }: {
+  repo: string
   items: Issue[]
   total: number
   more: string
@@ -275,9 +279,7 @@ function IssueList({
 }) {
   return (
     <List more={more} moreLabel={moreLabel} shown={items.length} total={total}>
-      {items.map((i) => (
-        <IssueRow key={i.number} issue={i} />
-      ))}
+      <IssueRows issues={items.map((i) => ({ ...i, repo }))} />
     </List>
   )
 }

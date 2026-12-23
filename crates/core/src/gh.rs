@@ -232,6 +232,23 @@ pub async fn rest<T: DeserializeOwned>(path: &str) -> Result<T, GhError> {
     serde_json::from_value(body).map_err(|e| GhError::Other(format!("unexpected data: {e}")))
 }
 
+/// Runs a REST call that changes something on GitHub, with an optional JSON `body`, then
+/// drops the cache because what it holds may be out of date.
+pub(crate) async fn write(method: &str, path: &str, body: Option<Value>) -> Result<(), GhError> {
+    let mut args = vec!["api", "--method", method, path];
+    if body.is_some() {
+        args.extend(["--input", "-"]);
+    }
+    let stdin = body.map(|b| b.to_string()).unwrap_or_default();
+    let out = run(&args, stdin.as_bytes()).await?;
+    clear_cache();
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(rest_error(&String::from_utf8_lossy(&out.stderr)))
+    }
+}
+
 /// Turns a REST call's output into `T` or a `GhError`.
 fn parse_rest<T: DeserializeOwned>(
     success: bool,

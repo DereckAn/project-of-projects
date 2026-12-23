@@ -343,6 +343,26 @@ pub async fn detail(repo: &str, number: u32) -> Result<IssueDetail, GhError> {
     Ok(raw.into())
 }
 
+/// Comments on an issue; `body` is Markdown.
+pub async fn comment(repo: &str, number: u32, body: &str) -> Result<(), GhError> {
+    let path = format!("repos/{repo}/issues/{number}/comments");
+    gh::write("POST", &path, Some(json!({ "body": body }))).await
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum State {
+    Open,
+    /// Closed as completed.
+    Closed,
+}
+
+/// Closes or reopens an issue.
+pub async fn set_state(repo: &str, number: u32, state: State) -> Result<(), GhError> {
+    let path = format!("repos/{repo}/issues/{number}");
+    gh::write("PATCH", &path, Some(json!({ "state": state }))).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

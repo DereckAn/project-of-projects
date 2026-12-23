@@ -3,6 +3,7 @@ import { CircleDot } from 'lucide-react'
 import { ProjectChip } from '@/components/app-shell'
 import { PeopleAvatars, PersonAvatar } from '@/components/person-avatar'
 import { Badge } from '@/components/ui/badge'
+import { issueHref, rememberList } from '@/lib/issue'
 
 // Matches activity::Issue in crates/core.
 export type Issue = {
@@ -16,26 +17,46 @@ export type Issue = {
   labels: { name: string; color: string }[]
 }
 
-/** One open issue as a list item. `repo` adds the project's chip, for lists that mix projects. */
-export function IssueRow({ issue: i, repo }: { issue: Issue; repo?: string }) {
+/** Rows for a `<ul>` of open issues. Opening one remembers the list for previous / next. */
+export function IssueRows({ issues, chips }: { issues: (Issue & { repo: string })[]; chips?: boolean }) {
+  const remember = () => rememberList(issues.map((i) => issueHref(i.repo, i.number)))
+  return issues.map((i) => <IssueRow key={i.url} issue={i} chip={chips} onOpen={remember} />)
+}
+
+export function LabelBadge({ label }: { label: { name: string; color: string } }) {
+  return (
+    <Badge variant="outline" className="rounded-full font-normal text-muted-foreground">
+      <span className="size-1.5 rounded-full" style={{ backgroundColor: `#${label.color}` }} />
+      {label.name}
+    </Badge>
+  )
+}
+
+/** `chip` shows the project, for lists that mix them. */
+function IssueRow({
+  issue: i,
+  chip,
+  onOpen,
+}: {
+  issue: Issue & { repo: string }
+  chip?: boolean
+  onOpen: () => void
+}) {
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 text-sm">
-      {repo && (
-        <a href={`/projects/${repo}`} title={repo}>
-          <ProjectChip repo={repo} />
+      {chip && (
+        <a href={`/projects/${i.repo}`} title={i.repo}>
+          <ProjectChip repo={i.repo} />
         </a>
       )}
       <span className="flex min-w-0 flex-[1_1_12rem] flex-wrap items-center gap-1.5">
         <CircleDot className="size-4 shrink-0 text-emerald-400" />
         <span className="w-12 shrink-0 font-mono text-xs text-muted-foreground">#{i.number}</span>
-        <a href={i.url} target="_blank" rel="noreferrer" className="hover:underline">
+        <a href={issueHref(i.repo, i.number)} onClick={onOpen} className="hover:underline">
           {i.title}
         </a>
         {i.labels.map((l) => (
-          <Badge key={l.name} variant="outline" className="rounded-full font-normal text-muted-foreground">
-            <span className="size-1.5 rounded-full" style={{ backgroundColor: `#${l.color}` }} />
-            {l.name}
-          </Badge>
+          <LabelBadge key={l.name} label={l} />
         ))}
       </span>
       <span className="text-xs text-muted-foreground">

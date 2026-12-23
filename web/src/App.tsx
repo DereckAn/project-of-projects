@@ -3,6 +3,7 @@ import CommitDiffPage from './CommitDiff'
 import Dashboard from './Dashboard'
 import IdeasPage from './Ideas'
 import InboxPage from './Inbox'
+import IssueDetailPage from './IssueDetail'
 import IssuesPage from './Issues'
 import ProjectPage from './Project'
 
@@ -14,6 +15,8 @@ export default function App() {
   if (path === '/ideas') return <IdeasPage />
   const commit = path.match(/^\/projects\/([^/]+\/[^/]+)\/commits\/([0-9a-f]+)$/i)
   if (commit) return <CommitDiffPage repo={commit[1]} sha={commit[2]} />
+  const issue = path.match(/^\/projects\/([^/]+\/[^/]+)\/issues\/(\d+)\/?$/)
+  if (issue) return <IssueDetailPage repo={issue[1]} number={Number(issue[2])} />
   const project = path.match(/^\/projects\/([^/]+\/[^/]+)\/?$/)
   if (project) return <ProjectPage repo={project[1]} />
   if (/^\/projects\/?$/.test(path)) return <Catalog />
