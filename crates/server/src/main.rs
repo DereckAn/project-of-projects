@@ -9,6 +9,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use pop_core::activity::{self, Activity, CommitDiff, Label};
+use pop_core::board::{self, Board};
 use pop_core::events::{self, Event};
 use pop_core::gh::{self, GhError};
 use pop_core::ideas::{self, Idea};
@@ -89,6 +90,11 @@ async fn main() {
             "/api/projects/{owner}/{repo}/issues/{number}/comments",
             axum::routing::post(comment_on_issue),
         )
+        .route(
+            "/api/projects/{owner}/{repo}/issues/{number}/status",
+            axum::routing::put(set_issue_status),
+        )
+        .route("/api/board", get(get_board))
         .route("/api/issues", get(list_issues))
         .route("/api/notifications", get(list_notifications))
         .route(
@@ -429,6 +435,30 @@ async fn update_issue(
     Json(update): Json<IssueUpdate>,
 ) -> Result<StatusCode, ApiError> {
     issues::set_state(&format!("{owner}/{repo}"), number, update.state).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Issues of the selected projects by status.
+async fn get_board(
+    State(s): State<Shared>,
+    Query(r): Query<Refresh>,
+) -> Result<Json<Board>, ApiError> {
+    r.apply();
+    let repos: Vec<String> = store::load(&s.store)?.into_iter().map(|p| p.repo).collect();
+    Ok(Json(board::board(&repos).await?))
+}
+
+#[derive(Deserialize)]
+struct StatusBody {
+    status: board::Status,
+}
+
+/// Moves an issue to another column of its project's board.
+async fn set_issue_status(
+    Path((owner, repo, number)): Path<(String, String, u32)>,
+    Json(body): Json<StatusBody>,
+) -> Result<StatusCode, ApiError> {
+    board::set_status(&format!("{owner}/{repo}"), number, body.status).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

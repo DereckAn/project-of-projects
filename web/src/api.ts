@@ -45,7 +45,7 @@ export async function getJson<T>(url: string): Promise<T> {
   return res.json()
 }
 
-export async function send(url: string, method: 'POST' | 'DELETE' | 'PATCH', body?: unknown) {
+export async function send(url: string, method: 'POST' | 'PUT' | 'DELETE' | 'PATCH', body?: unknown) {
   const res = await fetch(url, {
     method,
     headers: body ? { 'content-type': 'application/json' } : undefined,

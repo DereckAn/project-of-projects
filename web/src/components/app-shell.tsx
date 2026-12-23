@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CircleDot, FolderGit2, History, Inbox, LayoutDashboard, Lightbulb, RefreshCw, Search, Star } from 'lucide-react'
+import { CircleDot, FolderGit2, History, Inbox, LayoutDashboard, Lightbulb, RefreshCw, Search, SquareKanban, Star } from 'lucide-react'
 import { useState } from 'react'
 
 import { CommandPalette } from '@/components/command-palette'
@@ -133,6 +133,13 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
       label: 'Issues',
       icon: CircleDot,
       active: path === '/issues',
+      badge: undefined,
+    },
+    {
+      href: '/board',
+      label: 'Board',
+      icon: SquareKanban,
+      active: path === '/board',
       badge: undefined,
     },
     {
