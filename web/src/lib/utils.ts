@@ -10,3 +10,13 @@ export function timeAgo(then: number, now: number): string {
   if (secs < 86_400) return relative.format(-Math.round(secs / 3600), 'hour')
   return relative.format(-Math.round(secs / 86_400), 'day')
 }
+
+/** `items` under a label per local day, both in the order they come. */
+export function groupByDay<T>(items: T[], dateOf: (item: T) => string): [string, T[]][] {
+  const byDay = new Map<string, T[]>()
+  for (const item of items) {
+    const day = new Date(dateOf(item)).toLocaleDateString(undefined, { dateStyle: 'full' })
+    byDay.set(day, [...(byDay.get(day) ?? []), item])
+  }
+  return [...byDay]
+}

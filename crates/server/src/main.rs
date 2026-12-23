@@ -9,6 +9,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use pop_core::activity::{self, Activity, CommitDiff, Label};
+use pop_core::events::{self, Event};
 use pop_core::gh::{self, GhError};
 use pop_core::ideas::{self, Idea};
 use pop_core::issues::{self, IssueDetail, NewIssue, RepoIssue};
@@ -74,6 +75,7 @@ async fn main() {
             "/api/projects/{owner}/{repo}/overview",
             get(project_overview),
         )
+        .route("/api/projects/{owner}/{repo}/events", get(project_events))
         .route("/api/projects/{owner}/{repo}/labels", get(repo_labels))
         .route(
             "/api/projects/{owner}/{repo}/issues",
@@ -269,6 +271,15 @@ async fn project_overview(
 ) -> Result<Json<ProjectOverview>, ApiError> {
     r.apply();
     Ok(Json(project::overview(&format!("{owner}/{repo}")).await?))
+}
+
+/// Latest pushes, issues, pull requests, releases and comments, newest first.
+async fn project_events(
+    Path((owner, repo)): Path<(String, String)>,
+    Query(r): Query<Refresh>,
+) -> Result<Json<Vec<Event>>, ApiError> {
+    r.apply();
+    Ok(Json(events::events(&format!("{owner}/{repo}")).await?))
 }
 
 async fn commit_diff(

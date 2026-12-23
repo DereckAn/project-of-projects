@@ -15,6 +15,7 @@ import { repoName } from '@/lib/project'
 
 import { getJson } from './api'
 import { IdeaForm } from './Ideas'
+import { ProjectActivity } from './ProjectActivity'
 import { ProjectOverview } from './ProjectOverview'
 
 // Matches activity::Activity in crates/core.
@@ -130,6 +131,7 @@ function Body({ a }: { a: Activity }) {
   const m = a.metadata
   const tabs: [string, string, number?][] = [
     ['overview', 'Overview'],
+    ['activity', 'Activity'],
     ['commits', 'Commits', a.commits.length],
     ['ideas', 'Ideas', a.openIdeaCount],
     ['issues', 'Issues', a.openIssueCount - a.openIdeaCount],
@@ -195,6 +197,9 @@ function Body({ a }: { a: Activity }) {
         </div>
         <TabsContent value="overview">
           <ProjectOverview repo={a.nameWithOwner} />
+        </TabsContent>
+        <TabsContent value="activity">
+          <ProjectActivity repo={a.nameWithOwner} />
         </TabsContent>
         <TabsContent value="commits">
           <Commits a={a} />
