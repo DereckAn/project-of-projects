@@ -33,6 +33,7 @@ Non-goals for now: hosting it online, multi-user, a database.
 │                        │     ├─ activity.rs one query per project: commits, issues, PRs, releases
 │                        │     ├─ overview.rs one query for all selected projects: numbers, failing CI, recent activity
 │                        │     ├─ ideas.rs    `idea` issues: create, list across projects
+│                        │     ├─ project.rs one project: README, milestones, contributors, languages and other properties
 │                        │     ├─ issues.rs  issue search across the selected projects, one issue in full, create, comment, close and reopen
 │                        │     └─ notifications.rs GitHub notifications of the selected projects: list, mark read
 └────────────────────────┴───────────────────────────────┘
@@ -97,7 +98,7 @@ Private repos can't use raw GitHub URLs from the browser, so the server fetches 
 
 ```
 Cargo.toml              # workspace
-crates/core/src/{lib,gh,meta,store,activity,overview,ideas,issues,notifications}.rs   # package `pop-core` ("core" would shadow Rust's built-in crate)
+crates/core/src/{lib,gh,meta,store,activity,overview,ideas,issues,notifications,project}.rs   # package `pop-core` ("core" would shadow Rust's built-in crate)
 crates/server/src/main.rs
 crates/mcp/src/main.rs
 web/                    # Vite app (bun); `bun run build` → web/dist, served by the server
@@ -130,6 +131,7 @@ pinned = true           # optional, shows first
 | `DELETE /api/projects/{owner}/{repo}` | Unselect |
 | `PATCH /api/projects/{owner}/{repo}` `{pinned}` | Pin or unpin a selected project (pinned ones list first) |
 | `GET /api/projects/{owner}/{repo}` | Commits, issues, PRs, releases, metadata, images |
+| `GET /api/projects/{owner}/{repo}/overview` | README as HTML (rendered by GitHub), milestones with due dates and open / closed issue counts, contributors, topics, languages, stars, license, created and pushed dates |
 | `GET /api/projects/{owner}/{repo}/commits/{sha}` | Commit diff |
 | `GET /api/projects/{owner}/{repo}/issues/{number}` | One issue: body as HTML (rendered by GitHub), labels, assignees, milestone, parent, sub-issues, and its comments and events, oldest first |
 | `GET /api/projects/{owner}/{repo}/labels` | The repo's labels (first 100, by name) |
