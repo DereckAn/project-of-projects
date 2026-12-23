@@ -20,7 +20,7 @@ Non-goals for now: hosting it online, multi-user, a database.
 ```
             ┌──────────────── browser ────────────────┐
             │  web/ (React + Vite)                     │
-            │  Dashboard · Projects · Project · Ideas  │
+            │  Dashboard · Inbox · Projects · Ideas    │
             └───────────────┬─────────────────────────┘
                             │ HTTP JSON (localhost)
 ┌───────────────────────────▼───────────────────────────┐
@@ -54,6 +54,8 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 ### Key flows
 
 **Dashboard (`/`).** `GET /api/overview` → KPI tiles, a "needs attention" list (failing default-branch CI, then projects with open PRs) and recent activity across the selected projects.
+
+**Inbox (`/inbox`).** `GET /api/notifications?all` → All / Unread / Mentions tabs grouped by day, with a detail pane. The sidebar's unread badge uses the same query. Marking as read updates GitHub first, then the page.
 
 **Catalog (`/projects`).** `gh api graphql` → `viewer.repositories` (name, description, updatedAt, isPrivate, metadata blob, cover image path) → cards. One paginated query, so ~1 call for 100 repos.
 

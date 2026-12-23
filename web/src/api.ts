@@ -1,4 +1,4 @@
-import type { QueryClient } from '@tanstack/react-query'
+import { type QueryClient, useQuery } from '@tanstack/react-query'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 
 // When the GitHub data behind each URL was fetched (from the x-synced-at header).
@@ -52,6 +52,26 @@ export async function send(url: string, method: 'POST' | 'DELETE' | 'PATCH', bod
     body: body ? JSON.stringify(body) : undefined,
   })
   if (!res.ok) throw new Error(await res.text())
+}
+
+// Matches notifications::Notification in crates/core.
+export type Notification = {
+  id: string
+  repo: string
+  title: string
+  kind: string
+  reason: string
+  unread: boolean
+  updatedAt: string
+  url: string
+}
+
+/** Read and unread notifications, shared by the Inbox and the sidebar's unread badge. */
+export function useNotifications() {
+  return useQuery({
+    queryKey: ['notifications'],
+    queryFn: () => getJson<Notification[]>('/api/notifications?all'),
+  })
 }
 
 /** Clears the server's GitHub cache, then refetches every query on the page. */

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { FolderGit2, History, LayoutDashboard, Lightbulb, RefreshCw, Search, Star } from 'lucide-react'
+import { FolderGit2, History, Inbox, LayoutDashboard, Lightbulb, RefreshCw, Search, Star } from 'lucide-react'
 import { useState } from 'react'
 
 import { CommandPalette } from '@/components/command-palette'
@@ -23,7 +23,7 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from '@/components/ui/sidebar'
-import { getJson, refreshAll, useNow, useSyncedAt } from '@/api'
+import { getJson, refreshAll, useNotifications, useNow, useSyncedAt } from '@/api'
 import { projectCode, projectColor, repoName } from '@/lib/project'
 import { cn, timeAgo } from '@/lib/utils'
 
@@ -110,9 +110,17 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
     queryFn: () => getJson<Project[]>('/api/projects'),
   })
   const ideas = useQuery({ queryKey: ['ideas'], queryFn: () => getJson<Idea[]>('/api/ideas') })
+  const notifications = useNotifications()
 
   const nav = [
     { href: '/', label: 'Dashboard', icon: LayoutDashboard, active: path === '/', badge: undefined },
+    {
+      href: '/inbox',
+      label: 'Inbox',
+      icon: Inbox,
+      active: path === '/inbox',
+      badge: notifications.data?.filter((n) => n.unread).length || undefined,
+    },
     {
       href: '/projects',
       label: 'Projects',
@@ -172,7 +180,7 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
                     <span>{label}</span>
                   </SidebarMenuButton>
                   {badge !== undefined && (
-                    <SidebarMenuBadge className="rounded-full bg-primary text-primary-foreground">
+                    <SidebarMenuBadge className="rounded-full bg-primary text-primary-foreground peer-hover/menu-button:text-primary-foreground peer-data-active/menu-button:text-primary-foreground">
                       {badge}
                     </SidebarMenuBadge>
                   )}
