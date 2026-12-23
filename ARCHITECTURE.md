@@ -32,6 +32,7 @@ Non-goals for now: hosting it online, multi-user, a database.
 │                        │     ├─ activity.rs one query per project: commits, issues, PRs, releases
 │                        │     ├─ overview.rs one query for all selected projects: numbers, failing CI, recent activity
 │                        │     ├─ ideas.rs    `idea` issues: create (gh issue create), list across projects
+│                        │     ├─ issues.rs  issue search across the selected projects
 │                        │     └─ notifications.rs GitHub notifications of the selected projects: list, mark read
 └────────────────────────┴───────────────────────────────┘
                             │
@@ -91,7 +92,7 @@ Private repos can't use raw GitHub URLs from the browser, so the server fetches 
 
 ```
 Cargo.toml              # workspace
-crates/core/src/{lib,gh,meta,store,activity,overview,ideas,notifications}.rs   # package `pop-core` ("core" would shadow Rust's built-in crate)
+crates/core/src/{lib,gh,meta,store,activity,overview,ideas,issues,notifications}.rs   # package `pop-core` ("core" would shadow Rust's built-in crate)
 crates/server/src/main.rs
 crates/mcp/src/main.rs
 web/                    # Vite app (bun); `bun run build` → web/dist, served by the server
@@ -127,6 +128,7 @@ pinned = true           # optional, shows first
 | `GET /api/projects/{owner}/{repo}/commits/{sha}` | Commit diff |
 | `POST /api/projects/{owner}/{repo}/ideas` `{title, body}` | Creates an `idea` issue (and the `idea` label if missing) |
 | `GET /api/ideas` | Open `idea` issues across the selected projects, newest first |
+| `GET /api/issues?filter=` | Open issues across the selected projects (ideas included), last updated first; `filter` is `all` (default), `assigned`, `created` or `mentions` |
 | `GET /api/notifications` | Unread GitHub notifications of the selected projects, newest first; `?all` includes read ones |
 | `POST /api/notifications/{id}/read` | Marks one notification as read on GitHub |
 | `POST /api/notifications/read` | Marks all notifications of the selected projects as read (other repos are left alone) |
