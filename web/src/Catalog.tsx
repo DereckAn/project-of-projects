@@ -1,23 +1,25 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Archive,
-  Check,
   ChevronDown,
   CircleCheck,
   CircleDot,
   CircleDashed,
-  Copy,
+  Download,
   FolderGit2,
   LayoutGrid,
   List,
   Lock,
+  Package,
   Search,
   Star,
+  Tag,
 } from 'lucide-react'
 import { useState } from 'react'
 
 import { AppShell, Notice, PageHeader, ProjectChip, RefreshButton, StatCard } from '@/components/app-shell'
-import { Badge } from '@/components/ui/badge'
+import { CopyButton } from '@/components/copy-button'
+import { Badge, badgeVariants } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -39,6 +41,8 @@ type Repo = {
   openIssues: number
   closedIssues: number
   ci: string | null
+  latestRelease: { tagName: string; publishedAt: string | null; downloadCount: number } | null
+  packageTypes: string[] | null
 }
 
 // Matches GET /api/projects.
@@ -388,6 +392,37 @@ function HealthBadge({ ci }: { ci: string | null }) {
   )
 }
 
+/** Latest version with its downloads, and the package types; both open the Releases tab. */
+function PublishedBadges({ repo }: { repo: Repo }) {
+  const href = `/projects/${repo.nameWithOwner}?tab=releases`
+  const latest = repo.latestRelease
+  return (
+    <>
+      {latest && (
+        <a
+          href={href}
+          title={`Latest release ${latest.tagName}, downloaded ${latest.downloadCount.toLocaleString()} times`}
+          className={cn(badgeVariants({ variant: 'outline' }), 'max-w-56')}
+        >
+          <Tag /> <span className="truncate">{latest.tagName}</span>
+          <Download className="ml-1 text-muted-foreground" />
+          <span className="tabular-nums">{latest.downloadCount.toLocaleString()}</span>
+        </a>
+      )}
+      {repo.packageTypes?.map((type) => (
+        <a
+          key={type}
+          href={href}
+          title={`Publishes ${type} packages`}
+          className={cn(badgeVariants({ variant: 'outline' }))}
+        >
+          <Package /> {type}
+        </a>
+      ))}
+    </>
+  )
+}
+
 function StatusBadge({ initialized }: { initialized: boolean }) {
   return initialized ? (
     <Badge className="bg-emerald-500/15 text-emerald-400">
@@ -408,15 +443,16 @@ function RepoRow({ repo, selected, pinned }: { repo: Repo; selected: boolean; pi
       <div className="flex min-w-0 items-center gap-3">
         <ProjectChip repo={repo.nameWithOwner} />
         <div className="min-w-0">
-          <div className="flex min-w-0 items-center gap-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-1">
             <a
               href={`/projects/${repo.nameWithOwner}`}
               title={repo.nameWithOwner}
-              className="truncate font-medium hover:underline"
+              className="max-w-full truncate font-medium hover:underline"
             >
               {repoName(repo.nameWithOwner)}
             </a>
             {selected && <PinButton repo={repo.nameWithOwner} pinned={pinned} />}
+            <PublishedBadges repo={repo} />
           </div>
           <p className="flex items-center gap-1 truncate text-xs text-muted-foreground">
             {repo.isPrivate && <Lock className="size-3 shrink-0" aria-label="Private" />}
@@ -440,7 +476,7 @@ function RepoRow({ repo, selected, pinned }: { repo: Repo; selected: boolean; pi
             {toggle.isPending ? '…' : selected ? 'Unselect' : 'Select'}
           </Button>
         ) : (
-          <CopyInit repo={repo.nameWithOwner} label />
+          <CopyInit repo={repo.nameWithOwner} />
         )}
       </div>
       {toggle.isError && (
@@ -493,6 +529,7 @@ function RepoCard({ repo, selected, pinned }: { repo: Repo; selected: boolean; p
             <StatusBadge initialized={repo.initialized} />
             <HealthBadge ci={repo.ci} />
             <Progress repo={repo} />
+            <PublishedBadges repo={repo} />
           </div>
           <p className="flex items-center gap-1 text-xs text-muted-foreground">
             Updated {date(repo.updatedAt)}
@@ -516,7 +553,7 @@ function RepoCard({ repo, selected, pinned }: { repo: Repo; selected: boolean; p
               {toggle.isPending ? '…' : selected ? 'Unselect' : 'Select'}
             </Button>
           ) : (
-            <CopyInit repo={repo.nameWithOwner} label />
+            <CopyInit repo={repo.nameWithOwner} />
           )}
         </CardFooter>
       </Card>
@@ -525,24 +562,13 @@ function RepoCard({ repo, selected, pinned }: { repo: Repo; selected: boolean; p
 }
 
 /** Copies `gh repo clone … && bunx da-proj --init` for a repo that isn't initialized. */
-function CopyInit({ repo, label }: { repo: string; label?: boolean }) {
-  const [copied, setCopied] = useState(false)
-  const command = `gh repo clone ${repo} && cd ${repoName(repo)} && bunx da-proj --init`
-
+function CopyInit({ repo }: { repo: string }) {
   return (
-    <Button
-      size="sm"
-      variant="ghost"
-      title={command}
-      aria-label={copied ? 'Copied' : 'Copy init command'}
-      onClick={async () => {
-        await navigator.clipboard.writeText(command)
-        setCopied(true)
-        setTimeout(() => setCopied(false), 1500)
-      }}
+    <CopyButton
+      text={`gh repo clone ${repo} && cd ${repoName(repo)} && bunx da-proj --init`}
+      label="Copy init command"
     >
-      {copied ? <Check /> : <Copy />}
-      {label && (copied ? 'Copied' : 'Copy init')}
-    </Button>
+      Copy init
+    </CopyButton>
   )
 }

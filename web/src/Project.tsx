@@ -17,6 +17,7 @@ import { getJson } from './api'
 import { IdeaForm } from './Ideas'
 import { ProjectActivity } from './ProjectActivity'
 import { ProjectOverview } from './ProjectOverview'
+import { ProjectReleases } from './ProjectReleases'
 
 // Matches activity::Activity in crates/core.
 type Activity = {
@@ -35,7 +36,7 @@ type Activity = {
   openPullRequestCount: number
   pullRequests: PullRequest[]
   releaseCount: number
-  releases: Release[]
+  releases: { tagName: string }[]
   images: string[]
   progress: ProgressImage[]
 }
@@ -72,15 +73,6 @@ type PullRequest = {
   checks: string | null
   author: string | null
   authorAvatar: string | null
-}
-
-type Release = {
-  tagName: string
-  name: string | null
-  url: string
-  publishedAt: string | null
-  isPrerelease: boolean
-  isDraft: boolean
 }
 
 const date = (iso: string) => new Date(iso).toLocaleDateString()
@@ -214,7 +206,7 @@ function Body({ a }: { a: Activity }) {
           <PullRequests a={a} />
         </TabsContent>
         <TabsContent value="releases">
-          <Releases a={a} />
+          <ProjectReleases repo={a.nameWithOwner} />
         </TabsContent>
         <TabsContent value="images">
           <Images a={a} />
@@ -343,25 +335,6 @@ function PullRequests({ a }: { a: Activity }) {
             <PersonAvatar login={p.author} avatarUrl={p.authorAvatar} className="mr-1 inline-flex align-middle" />
             {p.author ?? 'unknown'} · updated {date(p.updatedAt)}
           </Meta>
-        </Row>
-      ))}
-    </List>
-  )
-}
-
-function Releases({ a }: { a: Activity }) {
-  if (a.releases.length === 0) return <Empty>No releases.</Empty>
-  return (
-    <List more={`${a.url}/releases`} moreLabel="All releases on GitHub" shown={a.releases.length} total={a.releaseCount}>
-      {a.releases.map((r) => (
-        <Row key={r.tagName}>
-          <span className="flex min-w-0 flex-1 items-center gap-1.5">
-            <External href={r.url}>{r.name || r.tagName}</External>
-            {r.name && r.name !== r.tagName && <code className="font-mono text-xs text-muted-foreground">{r.tagName}</code>}
-            {r.isPrerelease && <Badge variant="outline">pre-release</Badge>}
-            {r.isDraft && <Badge variant="outline">draft</Badge>}
-          </span>
-          <Meta>{r.publishedAt ? date(r.publishedAt) : 'unpublished'}</Meta>
         </Row>
       ))}
     </List>

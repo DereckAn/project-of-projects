@@ -20,3 +20,19 @@ export function groupByDay<T>(items: T[], dateOf: (item: T) => string): [string,
   }
   return [...byDay]
 }
+
+/** "512B", "1.8 kB", "24 MB": decimal units, as Finder shows them. */
+export function fileSize(bytes: number): string {
+  const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte']
+  let i = 0
+  while (bytes >= 1000 && i < units.length - 1) {
+    bytes /= 1000
+    i++
+  }
+  return new Intl.NumberFormat(undefined, {
+    style: 'unit',
+    unit: units[i],
+    unitDisplay: i === 0 ? 'narrow' : 'short',
+    maximumFractionDigits: bytes < 10 ? 1 : 0,
+  }).format(bytes)
+}
