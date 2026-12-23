@@ -18,6 +18,7 @@ use pop_core::issues::{self, IssueDetail, NewIssue, RepoIssue};
 use pop_core::notifications::{self, Notification};
 use pop_core::overview::{self, Overview};
 use pop_core::project::{self, ProjectOverview};
+use pop_core::releases::{self, Published};
 use pop_core::store::{self, StoreError};
 use pop_core::timeline;
 use serde::Deserialize;
@@ -79,6 +80,10 @@ async fn main() {
             get(project_overview),
         )
         .route("/api/projects/{owner}/{repo}/events", get(project_events))
+        .route(
+            "/api/projects/{owner}/{repo}/releases",
+            get(project_releases),
+        )
         .route("/api/projects/{owner}/{repo}/labels", get(repo_labels))
         .route(
             "/api/projects/{owner}/{repo}/issues",
@@ -290,6 +295,15 @@ async fn project_events(
 ) -> Result<Json<Vec<Event>>, ApiError> {
     r.apply();
     Ok(Json(events::events(&format!("{owner}/{repo}")).await?))
+}
+
+/// Releases with their files, and the repo's GitHub Packages.
+async fn project_releases(
+    Path((owner, repo)): Path<(String, String)>,
+    Query(r): Query<Refresh>,
+) -> Result<Json<Published>, ApiError> {
+    r.apply();
+    Ok(Json(releases::published(&format!("{owner}/{repo}")).await?))
 }
 
 async fn commit_diff(

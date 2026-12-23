@@ -15,7 +15,8 @@ use serde_json::{Map, Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
-use crate::meta;
+use crate::activity::raw::Nodes;
+use crate::{meta, releases};
 
 #[derive(Debug)]
 pub enum GhError {
@@ -23,6 +24,8 @@ pub enum GhError {
     NotInstalled,
     /// `gh` is installed but has no login (or the token is invalid).
     NotLoggedIn,
+    /// The login can't list packages: its token lacks `read:packages`.
+    MissingPackagesScope,
     /// GitHub answered with GraphQL errors.
     GraphQl(Vec<String>),
     /// A REST call got 404 / 422: the repo, commit or file doesn't exist.
@@ -43,6 +46,10 @@ impl fmt::Display for GhError {
             Self::NotLoggedIn => write!(
                 f,
                 "`gh` is not logged in. Run `gh auth login` (in the container: set GH_TOKEN=$(gh auth token))"
+            ),
+            Self::MissingPackagesScope => write!(
+                f,
+                "the `gh` login can't read GitHub Packages. Run `gh auth refresh -s read:packages`"
             ),
             Self::GraphQl(msgs) => write!(f, "GitHub GraphQL error: {}", msgs.join("; ")),
             Self::NotFound(msg) => write!(f, "not found on GitHub: {msg}"),
@@ -124,7 +131,7 @@ pub async fn graphql<T: DeserializeOwned>(query: &str, vars: Value) -> Result<T,
 }
 
 /// The cached value for `key`, or else the result of `fetch`, which is then cached.
-async fn cached(
+pub(crate) async fn cached(
     key: String,
     fetch: impl Future<Output = Result<Value, GhError>>,
 ) -> Result<Value, GhError> {
@@ -286,6 +293,9 @@ pub(crate) fn rest_error(stderr: &str) -> GhError {
     if lower.contains("gh auth login") || lower.contains("bad credentials") {
         return GhError::NotLoggedIn;
     }
+    if lower.contains("read:packages scope") {
+        return GhError::MissingPackagesScope;
+    }
     // GitHub answers 404 for unknown repos and files, 422 for unknown commit SHAs.
     let msg = stderr.trim().trim_start_matches("gh: ").to_string();
     // `gh api` prints "(HTTP 404)"; other gh commands print "HTTP 404: Not Found".
@@ -410,6 +420,7 @@ query($cursor: String) {
         metadata: object(expression: "HEAD:.project-metadata.mdx") { ... on Blob { text } }
         openIssues: issues(states: OPEN) { totalCount }
         closedIssues: issues(states: CLOSED) { totalCount }
+        latestRelease { tagName publishedAt url releaseAssets(first: 100) { nodes { downloadCount } } }
         defaultBranchRef { target { ... on Commit { statusCheckRollup { state } } } }
       }
       pageInfo { hasNextPage endCursor }
@@ -438,6 +449,21 @@ pub struct Repo {
     /// Checks on the default branch's last commit: SUCCESS, FAILURE, PENDING, ERROR,
     /// EXPECTED, or None when the repo has no CI.
     pub ci: Option<String>,
+    /// The release GitHub marks as latest: never a draft or prerelease.
+    pub latest_release: Option<LatestRelease>,
+    /// Types of the packages linked to the repo, e.g. `container`. None when packages
+    /// can't be read (usually the `read:packages` scope is missing).
+    pub package_types: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LatestRelease {
+    pub tag_name: String,
+    pub published_at: Option<String>,
+    pub url: String,
+    /// Downloads of all its files together.
+    pub download_count: u64,
 }
 
 /// Every repo the logged-in user owns, following all pages, with its metadata checked.
@@ -466,7 +492,21 @@ pub async fn repos() -> Result<Vec<Repo>, GhError> {
         metadata: Option<Blob>,
         open_issues: Count,
         closed_issues: Count,
+        latest_release: Option<RawRelease>,
         default_branch_ref: Option<BranchRef>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct RawRelease {
+        tag_name: String,
+        published_at: Option<String>,
+        url: String,
+        release_assets: Nodes<Downloads>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Downloads {
+        download_count: u64,
     }
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -520,13 +560,44 @@ pub async fn repos() -> Result<Vec<Repo>, GhError> {
                     .and_then(|b| b.target)
                     .and_then(|t| t.status_check_rollup)
                     .map(|r| r.state),
+                latest_release: n.latest_release.map(|r| LatestRelease {
+                    tag_name: r.tag_name,
+                    published_at: r.published_at,
+                    url: r.url,
+                    download_count: r
+                        .release_assets
+                        .nodes
+                        .iter()
+                        .map(|a| a.download_count)
+                        .sum(),
+                }),
+                package_types: None,
             }
         }));
         if !page.page_info.has_next_page {
-            return Ok(repos);
+            break;
         }
         cursor = page.page_info.end_cursor;
     }
+
+    // Every repo here has the same owner: the login.
+    let owner = repos
+        .first()
+        .and_then(|r| r.name_with_owner.split_once('/'));
+    if let Some((owner, _)) = owner
+        && let Ok(packages) = releases::packages(owner).await
+    {
+        for repo in &mut repos {
+            let mut types: Vec<String> = packages
+                .iter()
+                .filter(|p| p.is_from(&repo.name_with_owner))
+                .map(|p| p.package_type.clone())
+                .collect();
+            types.dedup(); // packages come grouped by type
+            repo.package_types = Some(types);
+        }
+    }
+    Ok(repos)
 }
 
 /// The logged-in GitHub user, for the sidebar.
@@ -630,6 +701,9 @@ mod tests {
         assert!(matches!(e, Err(GhError::NotFound(m)) if m.starts_with("No commit")));
         let e = rest_error("HTTP 404: Not Found (https://api.github.com/repos/me/x/labels)");
         assert!(matches!(e, GhError::NotFound(_)));
+        let e =
+            rest_error("gh: You need at least read:packages scope to list packages. (HTTP 403)");
+        assert!(e.to_string().contains("gh auth refresh -s read:packages"));
         let v: Value = parse_rest(true, br#"{"sha":"abc"}"#, "").unwrap();
         assert_eq!(v["sha"], "abc");
     }

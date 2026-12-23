@@ -11,5 +11,6 @@ pub mod meta;
 pub mod notifications;
 pub mod overview;
 pub mod project;
+pub mod releases;
 pub mod store;
 pub mod timeline;
