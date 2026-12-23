@@ -7,6 +7,7 @@ import { PersonAvatar } from '@/components/person-avatar'
 import { Property } from '@/components/property'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
+import { dayKey, dueDate, dueKey } from '@/lib/calendar'
 import { prepareReadme } from '@/lib/readme'
 import { cn } from '@/lib/utils'
 
@@ -112,7 +113,7 @@ function Bar({ closed, open }: { closed: number; open: number }) {
 
 function MilestoneItem({ m }: { m: Milestone }) {
   const now = useNow(60_000)
-  const late = m.state === 'OPEN' && m.openIssues > 0 && m.dueOn && Date.parse(m.dueOn) < now
+  const late = m.state === 'OPEN' && m.openIssues > 0 && m.dueOn && dueKey(m.dueOn) < dayKey(new Date(now))
   return (
     <>
       <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
@@ -120,7 +121,7 @@ function MilestoneItem({ m }: { m: Milestone }) {
           {m.title}
         </a>
         <span className={cn('text-xs text-muted-foreground', late && 'text-red-400')}>
-          {m.state === 'CLOSED' ? 'closed' : m.dueOn && `${late ? 'was due' : 'due'} ${date(m.dueOn)}`}
+          {m.state === 'CLOSED' ? 'closed' : m.dueOn && `${late ? 'was due' : 'due'} ${dueDate(m.dueOn)}`}
         </span>
       </div>
       {m.description && <p className="mb-1.5 text-xs text-muted-foreground">{m.description}</p>}

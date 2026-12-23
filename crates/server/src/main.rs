@@ -10,6 +10,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use pop_core::activity::{self, Activity, CommitDiff, Label};
 use pop_core::board::{self, Board};
+use pop_core::calendar::{self, Entry};
 use pop_core::events::{self, Event};
 use pop_core::gh::{self, GhError};
 use pop_core::ideas::{self, Idea};
@@ -95,6 +96,7 @@ async fn main() {
             axum::routing::put(set_issue_status),
         )
         .route("/api/board", get(get_board))
+        .route("/api/calendar", get(get_calendar))
         .route("/api/issues", get(list_issues))
         .route("/api/notifications", get(list_notifications))
         .route(
@@ -446,6 +448,30 @@ async fn get_board(
     r.apply();
     let repos: Vec<String> = store::load(&s.store)?.into_iter().map(|p| p.repo).collect();
     Ok(Json(board::board(&repos).await?))
+}
+
+/// RFC 3339 times; the browser sends them so days follow the user's time zone.
+#[derive(Deserialize)]
+struct CalendarQuery {
+    from: String,
+    to: String,
+}
+
+/// Milestones due, releases and merged pull requests of the selected projects.
+async fn get_calendar(
+    State(s): State<Shared>,
+    Query(r): Query<Refresh>,
+    Query(q): Query<CalendarQuery>,
+) -> Result<Json<Vec<Entry>>, ApiError> {
+    r.apply();
+    let range = calendar::Range::parse(&q.from, &q.to).ok_or_else(|| {
+        ApiError(
+            StatusCode::BAD_REQUEST,
+            "from and to must be RFC 3339 times, from before to".into(),
+        )
+    })?;
+    let repos: Vec<String> = store::load(&s.store)?.into_iter().map(|p| p.repo).collect();
+    Ok(Json(calendar::calendar(&repos, range).await?))
 }
 
 #[derive(Deserialize)]
