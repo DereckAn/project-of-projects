@@ -209,7 +209,7 @@ Board: [project-of-projects](https://github.com/users/DereckAn/projects/12). Mil
 | M7 · Workspace views | [#53 Quick wins in the dashboard UI](https://github.com/DereckAn/project-of-projects/issues/53), [#54 Dashboard home](https://github.com/DereckAn/project-of-projects/issues/54), [#55 Inbox from GitHub notifications](https://github.com/DereckAn/project-of-projects/issues/55), [#56 Issues across projects](https://github.com/DereckAn/project-of-projects/issues/56), [#57 Project overview](https://github.com/DereckAn/project-of-projects/issues/57) |
 | M8 · Planning views | [#58 Planning views from milestones and releases](https://github.com/DereckAn/project-of-projects/issues/58) |
 
-Suggested order: M0 → M1 → M2 → M3 → M7 → M6 → M5 → M4 → M8. M7 builds on the sidebar UI; M4 touches another repo, and the manual init command covers it until then; M8 waits for the GitHub Project (v2) decision in #76.
+Suggested order: M0 → M1 → M2 → M3 → M7 → M6 → M5 → M4 → M8. M7 builds on the sidebar UI; M4 touches another repo, and the manual init command covers it until then; M8 needs due dates on the milestones to have something to plan with.
 
 ## Open questions
 
@@ -224,6 +224,8 @@ Suggested order: M0 → M1 → M2 → M3 → M7 → M6 → M5 → M4 → M8. M7 
 
 | Date | Decision | Why | Issue |
 |---|---|---|---|
+| 2026-12-23 | Issue status comes from the Status field of the repo's GitHub Project board: Todo, In Progress, Done. An open issue that isn't on the board counts as Todo, a closed one as Done | All 10 open boards already use these three values and match the issues' open / closed state, and `/gh-issue-flow` keeps them up to date. Labels would be a second copy to keep in sync, and nothing uses status labels today. Reading 10 boards takes one query (20 of 5,000 points per hour); changing a status takes one mutation | #76 |
+| 2026-12-23 | Planning dates come from milestones (`dueOn`) and releases (`publishedAt`), not from Project date fields | Milestones already group the work, and a due date shows on GitHub without a board. Only one board has date fields, and none of its items fill them in | #76 |
 | 2026-12-22 | Web app uses bun (install, build, dev) instead of npm; lockfile is `web/bun.lock` | One JS toolchain with projects-cli; faster installs. The image builds `web/` in `oven/bun` | — |
 | 2026-12-22 | Layout: inset sidebar (Workspace links, selected projects, GitHub user) around every page, with stat cards and grouped lists | Reference: a project-management dashboard layout the owner picked; built from shadcn parts, no template code | — |
 | 2026-12-22 | UI uses shadcn/ui on the ui-sdk base, always dark (`class="dark"` on `<html>`) | Consistent, accessible components without a design system of our own; one theme to maintain. ui-sdk is still beta (`0.1.0-beta`) | — |
