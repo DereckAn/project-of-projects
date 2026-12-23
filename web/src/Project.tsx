@@ -181,14 +181,16 @@ function Body({ a }: { a: Activity }) {
       </div>
 
       <Tabs defaultValue={new URLSearchParams(window.location.search).get('tab') ?? 'commits'} className="rounded-xl bg-muted/30 p-2 ring-1 ring-foreground/10">
-        <TabsList variant="line" aria-label="Project activity" className="mb-1 px-2">
-          {tabs.map(([value, label, count]) => (
-            <TabsTrigger key={value} value={value}>
-              {label}
-              <span className="text-muted-foreground tabular-nums">{count}</span>
-            </TabsTrigger>
-          ))}
-        </TabsList>
+        <div className="overflow-x-auto">
+          <TabsList variant="line" aria-label="Project activity" className="mb-1 px-2">
+            {tabs.map(([value, label, count]) => (
+              <TabsTrigger key={value} value={value}>
+                {label}
+                <span className="text-muted-foreground tabular-nums">{count}</span>
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </div>
         <TabsContent value="commits">
           <Commits a={a} />
         </TabsContent>
