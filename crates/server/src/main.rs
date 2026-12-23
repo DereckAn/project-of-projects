@@ -11,7 +11,7 @@ use axum::{Json, Router};
 use pop_core::activity::{self, Activity, CommitDiff};
 use pop_core::gh::{self, GhError};
 use pop_core::ideas::{self, Idea};
-use pop_core::issues::{self, RepoIssue};
+use pop_core::issues::{self, IssueDetail, RepoIssue};
 use pop_core::notifications::{self, Notification};
 use pop_core::overview::{self, Overview};
 use pop_core::store::{self, StoreError};
@@ -68,6 +68,10 @@ async fn main() {
         .route(
             "/api/projects/{owner}/{repo}/ideas",
             axum::routing::post(create_idea),
+        )
+        .route(
+            "/api/projects/{owner}/{repo}/issues/{number}",
+            get(issue_detail),
         )
         .route("/api/issues", get(list_issues))
         .route("/api/notifications", get(list_notifications))
@@ -346,6 +350,16 @@ async fn list_issues(
     Ok(Json(issues::search(&repos, q.filter).await?))
 }
 
+async fn issue_detail(
+    Path((owner, repo, number)): Path<(String, String, u32)>,
+    Query(r): Query<Refresh>,
+) -> Result<Json<IssueDetail>, ApiError> {
+    r.apply();
+    Ok(Json(
+        issues::detail(&format!("{owner}/{repo}"), number).await?,
+    ))
+}
+
 /// `?all` also returns notifications that are already read.
 #[derive(Deserialize)]
 struct NotificationsQuery {
@@ -385,9 +399,7 @@ impl From<GhError> for ApiError {
     fn from(e: GhError) -> Self {
         let not_found = match &e {
             GhError::NotFound(_) => true,
-            GhError::GraphQl(msgs) => msgs
-                .iter()
-                .any(|m| m.starts_with("Could not resolve to a Repository")),
+            GhError::GraphQl(msgs) => msgs.iter().any(|m| m.starts_with("Could not resolve to ")),
             _ => false,
         };
         let status = if not_found {

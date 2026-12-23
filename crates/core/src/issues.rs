@@ -1,9 +1,9 @@
-//! Open issues across the selected repos, from GitHub's issue search.
+//! Issues: search across the selected repos, and everything about one issue.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
 
-use crate::activity::{Issue, raw};
+use crate::activity::{Issue, Label, Person, raw};
 use crate::gh::{self, GhError};
 
 const SEARCH: &str = r#"
@@ -25,6 +25,19 @@ query($query: String!, $cursor: String) {
     pageInfo { hasNextPage endCursor }
   }
 }"#;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Repository {
+    name_with_owner: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PageInfo {
+    has_next_page: bool,
+    end_cursor: Option<String>,
+}
 
 /// Which open issues to return; "me" is the logged-in `gh` user.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
@@ -67,17 +80,6 @@ pub async fn search(repos: &[String], filter: Filter) -> Result<Vec<RepoIssue>, 
         #[serde(flatten)]
         issue: raw::Issue,
     }
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Repository {
-        name_with_owner: String,
-    }
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct PageInfo {
-        has_next_page: bool,
-        end_cursor: Option<String>,
-    }
 
     let mut out = Vec::new();
     // Without a `repo:` the search would cover all of GitHub.
@@ -114,9 +116,279 @@ fn search_query(repos: &[String], filter: Filter) -> String {
     q
 }
 
+/// Event types that show on the issue page. Left out: project board moves, sub-issue
+/// links (listed on their own), subscriptions and other noise.
+const DETAIL: &str = r#"
+query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) {
+      number
+      title
+      url
+      createdAt
+      updatedAt
+      author { login avatarUrl }
+      assignees(first: 20) { nodes { login avatarUrl } }
+      labels(first: 100) { nodes { name color } }
+      state
+      stateReason
+      closedAt
+      bodyHTML
+      milestone { title url dueOn }
+      parent { ...link }
+      subIssues(first: 100) { nodes { ...link } }
+      timelineItems(first: 100, after: $cursor, itemTypes: [
+        ISSUE_COMMENT, CLOSED_EVENT, REOPENED_EVENT, LABELED_EVENT, UNLABELED_EVENT,
+        ASSIGNED_EVENT, UNASSIGNED_EVENT, MILESTONED_EVENT, DEMILESTONED_EVENT,
+        RENAMED_TITLE_EVENT, CROSS_REFERENCED_EVENT
+      ]) {
+        nodes {
+          kind: __typename
+          ... on IssueComment { createdAt actor: author { login avatarUrl } bodyHTML url }
+          ... on ClosedEvent { createdAt actor { login avatarUrl } stateReason }
+          ... on ReopenedEvent { createdAt actor { login avatarUrl } }
+          ... on LabeledEvent { createdAt actor { login avatarUrl } label { name color } }
+          ... on UnlabeledEvent { createdAt actor { login avatarUrl } label { name color } }
+          ... on AssignedEvent { createdAt actor { login avatarUrl } assignee { ... on Actor { login avatarUrl } } }
+          ... on UnassignedEvent { createdAt actor { login avatarUrl } assignee { ... on Actor { login avatarUrl } } }
+          ... on MilestonedEvent { createdAt actor { login avatarUrl } milestoneTitle }
+          ... on DemilestonedEvent { createdAt actor { login avatarUrl } milestoneTitle }
+          ... on RenamedTitleEvent { createdAt actor { login avatarUrl } previousTitle currentTitle }
+          ... on CrossReferencedEvent {
+            createdAt
+            actor { login avatarUrl }
+            source {
+              kind: __typename
+              ... on Issue { number title url repository { nameWithOwner } }
+              ... on PullRequest { number title url repository { nameWithOwner } }
+            }
+          }
+        }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  }
+}
+fragment link on Issue { number title url state repository { nameWithOwner } }"#;
+
+/// One issue with its comments, events and sub-issues.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueDetail {
+    #[serde(flatten)]
+    pub issue: Issue,
+    /// OPEN or CLOSED.
+    pub state: String,
+    /// COMPLETED, NOT_PLANNED, DUPLICATE, REOPENED, or None.
+    pub state_reason: Option<String>,
+    pub closed_at: Option<String>,
+    /// The Markdown body as HTML, rendered and sanitized by GitHub.
+    pub body_html: String,
+    pub milestone: Option<Milestone>,
+    pub parent: Option<IssueLink>,
+    pub sub_issues: Vec<IssueLink>,
+    /// Comments and events, oldest first.
+    pub timeline: Vec<TimelineItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Milestone {
+    pub title: String,
+    pub url: String,
+    pub due_on: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IssueLink {
+    /// `owner/name`; it can be another repo.
+    #[serde(rename(deserialize = "repository"), deserialize_with = "repo_name")]
+    pub repo: String,
+    pub number: u32,
+    pub title: String,
+    pub url: String,
+    /// OPEN or CLOSED.
+    pub state: String,
+}
+
+/// The issue or pull request that mentioned this issue.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Reference {
+    /// Issue or PullRequest.
+    pub kind: String,
+    #[serde(rename(deserialize = "repository"), deserialize_with = "repo_name")]
+    pub repo: String,
+    pub number: u32,
+    pub title: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineItem {
+    /// None when the account was deleted.
+    pub actor: Option<Person>,
+    pub created_at: String,
+    #[serde(flatten)]
+    pub event: Event,
+}
+
+/// Read from GraphQL by type name, sent to the UI with a short `kind`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all_fields = "camelCase")]
+pub enum Event {
+    #[serde(rename(deserialize = "IssueComment", serialize = "comment"))]
+    Comment {
+        #[serde(rename(deserialize = "bodyHTML"))]
+        body_html: String,
+        url: String,
+    },
+    #[serde(rename(deserialize = "ClosedEvent", serialize = "closed"))]
+    Closed { state_reason: Option<String> },
+    #[serde(rename(deserialize = "ReopenedEvent", serialize = "reopened"))]
+    Reopened,
+    #[serde(rename(deserialize = "LabeledEvent", serialize = "labeled"))]
+    Labeled { label: Label },
+    #[serde(rename(deserialize = "UnlabeledEvent", serialize = "unlabeled"))]
+    Unlabeled { label: Label },
+    #[serde(rename(deserialize = "AssignedEvent", serialize = "assigned"))]
+    Assigned { assignee: Option<Person> },
+    #[serde(rename(deserialize = "UnassignedEvent", serialize = "unassigned"))]
+    Unassigned { assignee: Option<Person> },
+    #[serde(rename(deserialize = "MilestonedEvent", serialize = "milestoned"))]
+    Milestoned { milestone_title: String },
+    #[serde(rename(deserialize = "DemilestonedEvent", serialize = "demilestoned"))]
+    Demilestoned { milestone_title: String },
+    #[serde(rename(deserialize = "RenamedTitleEvent", serialize = "renamed"))]
+    Renamed {
+        previous_title: String,
+        current_title: String,
+    },
+    #[serde(rename(deserialize = "CrossReferencedEvent", serialize = "referenced"))]
+    Referenced { source: Reference },
+}
+
+/// `{ nameWithOwner }` → `owner/name`.
+fn repo_name<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(Repository::deserialize(d)?.name_with_owner)
+}
+
+#[derive(Deserialize)]
+struct RawDetail {
+    #[serde(flatten)]
+    issue: raw::Issue,
+    state: String,
+    #[serde(rename = "stateReason")]
+    state_reason: Option<String>,
+    #[serde(rename = "closedAt")]
+    closed_at: Option<String>,
+    #[serde(rename = "bodyHTML")]
+    body_html: String,
+    milestone: Option<Milestone>,
+    parent: Option<IssueLink>,
+    #[serde(rename = "subIssues")]
+    sub_issues: raw::Nodes<IssueLink>,
+    #[serde(rename = "timelineItems")]
+    timeline: Timeline,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Timeline {
+    nodes: Vec<TimelineItem>,
+    page_info: PageInfo,
+}
+
+impl From<RawDetail> for IssueDetail {
+    fn from(r: RawDetail) -> Self {
+        IssueDetail {
+            issue: r.issue.into(),
+            state: r.state,
+            state_reason: r.state_reason,
+            closed_at: r.closed_at,
+            body_html: r.body_html,
+            milestone: r.milestone,
+            parent: r.parent,
+            sub_issues: r.sub_issues.nodes,
+            timeline: r.timeline.nodes,
+        }
+    }
+}
+
+/// Issue `number` of `repo` (`owner/name`), following every page of its timeline.
+pub async fn detail(repo: &str, number: u32) -> Result<IssueDetail, GhError> {
+    #[derive(Deserialize)]
+    struct Data {
+        repository: Repo,
+    }
+    #[derive(Deserialize)]
+    struct Repo {
+        issue: RawDetail,
+    }
+
+    let (owner, name) = repo
+        .split_once('/')
+        .ok_or_else(|| GhError::Other(format!("`{repo}` is not owner/name")))?;
+    let page = async |cursor: Option<String>| {
+        let vars = json!({ "owner": owner, "name": name, "number": number, "cursor": cursor });
+        let data: Data = gh::graphql(DETAIL, vars).await?;
+        Ok::<_, GhError>(data.repository.issue)
+    };
+    let mut raw = page(None).await?;
+    while raw.timeline.page_info.has_next_page {
+        let next = page(raw.timeline.page_info.end_cursor.take()).await?;
+        raw.timeline.nodes.extend(next.timeline.nodes);
+        raw.timeline.page_info = next.timeline.page_info;
+    }
+    Ok(raw.into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detail_keeps_comments_events_and_sub_issues() {
+        let link = |n: u32| {
+            json!({ "number": n, "title": "t", "url": "u", "state": "OPEN",
+                    "repository": { "nameWithOwner": "me/app" } })
+        };
+        let me = json!({ "login": "me", "avatarUrl": "a" });
+        let mut source = link(9);
+        source["kind"] = "PullRequest".into();
+        let raw: RawDetail = serde_json::from_value(json!({
+            "number": 7, "title": "bug", "url": "u", "createdAt": "c", "updatedAt": "u",
+            "author": null, "assignees": { "nodes": [] }, "labels": { "nodes": [] },
+            "state": "CLOSED", "stateReason": "COMPLETED", "closedAt": "x",
+            "bodyHTML": "<p>hi</p>", "milestone": null,
+            "parent": link(1), "subIssues": { "nodes": [link(8)] },
+            "timelineItems": {
+                "nodes": [
+                    { "kind": "IssueComment", "createdAt": "1", "actor": me, "bodyHTML": "<b>", "url": "c" },
+                    { "kind": "AssignedEvent", "createdAt": "2", "actor": null, "assignee": me },
+                    { "kind": "CrossReferencedEvent", "createdAt": "3", "actor": me, "source": source },
+                    { "kind": "ReopenedEvent", "createdAt": "4", "actor": me }
+                ],
+                "pageInfo": { "hasNextPage": false, "endCursor": null }
+            }
+        }))
+        .unwrap();
+        let v = serde_json::to_value(IssueDetail::from(raw)).unwrap();
+        assert_eq!(v["number"], 7);
+        assert_eq!(v["bodyHtml"], "<p>hi</p>");
+        assert_eq!(v["parent"]["number"], 1);
+        assert_eq!(v["subIssues"][0]["repo"], "me/app");
+        assert_eq!(
+            v["timeline"],
+            json!([
+                { "kind": "comment", "createdAt": "1", "actor": me, "bodyHtml": "<b>", "url": "c" },
+                { "kind": "assigned", "createdAt": "2", "actor": null, "assignee": me },
+                { "kind": "referenced", "createdAt": "3", "actor": me, "source": {
+                    "kind": "PullRequest", "repo": "me/app", "number": 9, "title": "t", "url": "u" } },
+                { "kind": "reopened", "createdAt": "4", "actor": me }
+            ])
+        );
+    }
 
     #[test]
     fn query_covers_the_repos_and_filter() {

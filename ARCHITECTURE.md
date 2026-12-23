@@ -33,7 +33,7 @@ Non-goals for now: hosting it online, multi-user, a database.
 │                        │     ├─ activity.rs one query per project: commits, issues, PRs, releases
 │                        │     ├─ overview.rs one query for all selected projects: numbers, failing CI, recent activity
 │                        │     ├─ ideas.rs    `idea` issues: create (gh issue create), list across projects
-│                        │     ├─ issues.rs  issue search across the selected projects
+│                        │     ├─ issues.rs  issue search across the selected projects, one issue in full
 │                        │     └─ notifications.rs GitHub notifications of the selected projects: list, mark read
 └────────────────────────┴───────────────────────────────┘
                             │
@@ -129,6 +129,7 @@ pinned = true           # optional, shows first
 | `PATCH /api/projects/{owner}/{repo}` `{pinned}` | Pin or unpin a selected project (pinned ones list first) |
 | `GET /api/projects/{owner}/{repo}` | Commits, issues, PRs, releases, metadata, images |
 | `GET /api/projects/{owner}/{repo}/commits/{sha}` | Commit diff |
+| `GET /api/projects/{owner}/{repo}/issues/{number}` | One issue: body as HTML (rendered by GitHub), labels, assignees, milestone, parent, sub-issues, and its comments and events, oldest first |
 | `POST /api/projects/{owner}/{repo}/ideas` `{title, body}` | Creates an `idea` issue (and the `idea` label if missing) |
 | `GET /api/ideas` | Open `idea` issues across the selected projects, newest first |
 | `GET /api/issues?filter=` | Open issues across the selected projects (ideas included), last updated first; `filter` is `all` (default), `assigned`, `created` or `mentions` |
