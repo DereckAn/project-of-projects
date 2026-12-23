@@ -60,6 +60,8 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 
 **Inbox (`/inbox`).** `GET /api/notifications?all` → All / Unread / Mentions tabs grouped by day, with a detail pane. The sidebar's unread badge uses the same query. Marking as read updates GitHub first, then the page.
 
+**Project overview.** The project page opens on its Overview tab: `GET /api/projects/{owner}/{repo}/overview` → issue progress, milestones, README and a properties panel. The browser points the README's relative images at `/api/img` and its relative links at GitHub.
+
 **Issues (`/issues`).** `GET /api/issues?filter=` per tab (All, Assigned to me, Created by me, Mentions). The search box and the project and label filters run in the browser on that list.
 
 **Issue (`/projects/{owner}/{repo}/issues/{n}`).** One issue: body, sub-issues, activity, a properties panel, a comment box, and close / reopen. Bodies are HTML that GitHub already sanitized. Previous / next follow the list the issue was opened from, kept in the tab's `sessionStorage`.
@@ -78,7 +80,7 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 - `proj-images/cover.webp`: card image.
 - `proj-images/progress/YYYY-MM-DD-<slug>.webp`: progress timeline, sorted by the date in the file name. (New convention, added to projects-cli in M4.)
 
-Private repos can't use raw GitHub URLs from the browser, so the server fetches `GET /api/img/{owner}/{repo}/{path}` through `gh api ... -H "Accept: application/vnd.github.raw"`.
+Private repos can't use raw GitHub URLs from the browser, so the server fetches `GET /api/img/{owner}/{repo}/{path}` (image files only, anywhere in the repo, so README images work too) through `gh api ... -H "Accept: application/vnd.github.raw"`.
 
 **Ideas.** An idea is a GitHub issue with the `idea` label in the project's repo. Dashboard form → a new issue with the `idea` label. The New issue dialog (project page and ⌘K) creates any other issue, with the labels you pick. From Claude, `/gh-issue-flow` does the same and also adds it to the Project board. The dashboard lists `idea` issues separately from the other issues.
 
@@ -131,7 +133,7 @@ pinned = true           # optional, shows first
 | `DELETE /api/projects/{owner}/{repo}` | Unselect |
 | `PATCH /api/projects/{owner}/{repo}` `{pinned}` | Pin or unpin a selected project (pinned ones list first) |
 | `GET /api/projects/{owner}/{repo}` | Commits, issues, PRs, releases, metadata, images |
-| `GET /api/projects/{owner}/{repo}/overview` | README as HTML (rendered by GitHub), milestones with due dates and open / closed issue counts, contributors, topics, languages, stars, license, created and pushed dates |
+| `GET /api/projects/{owner}/{repo}/overview` | README as HTML (rendered by GitHub), milestones with due dates and open / closed issue counts, contributors, topics, languages, stars, license, created and pushed dates, open and closed issue counts |
 | `GET /api/projects/{owner}/{repo}/commits/{sha}` | Commit diff |
 | `GET /api/projects/{owner}/{repo}/issues/{number}` | One issue: body as HTML (rendered by GitHub), labels, assignees, milestone, parent, sub-issues, and its comments and events, oldest first |
 | `GET /api/projects/{owner}/{repo}/labels` | The repo's labels (first 100, by name) |
