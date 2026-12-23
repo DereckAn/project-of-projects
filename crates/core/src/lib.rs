@@ -1,6 +1,7 @@
 //! GitHub access and parsing shared by the server and the MCP server.
 
 pub mod activity;
+pub mod board;
 pub mod events;
 pub mod gh;
 pub mod ideas;

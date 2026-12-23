@@ -1,3 +1,4 @@
+import BoardPage from './Board'
 import Catalog from './Catalog'
 import CommitDiffPage from './CommitDiff'
 import Dashboard from './Dashboard'
@@ -12,6 +13,7 @@ export default function App() {
   const path = window.location.pathname
   if (path === '/inbox') return <InboxPage />
   if (path === '/issues') return <IssuesPage />
+  if (path === '/board') return <BoardPage />
   if (path === '/ideas') return <IdeasPage />
   const commit = path.match(/^\/projects\/([^/]+\/[^/]+)\/commits\/([0-9a-f]+)$/i)
   if (commit) return <CommitDiffPage repo={commit[1]} sha={commit[2]} />

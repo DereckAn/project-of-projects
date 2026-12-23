@@ -3,6 +3,7 @@ import { Search } from 'lucide-react'
 import { useState } from 'react'
 
 import { AppShell, Notice, PageHeader, RefreshButton } from '@/components/app-shell'
+import { FilterSelect } from '@/components/filter-select'
 import { type Issue, IssueRows } from '@/components/issue-row'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -75,18 +76,18 @@ export default function IssuesPage() {
               className="pl-8"
             />
           </div>
-          <Select name="Project" all="All projects" value={repo} onChange={setRepo}>
+          <FilterSelect name="Project" all="All projects" value={repo} onChange={setRepo}>
             {repos.map((r) => (
               <option key={r} value={r}>
                 {repoName(r)}
               </option>
             ))}
-          </Select>
-          <Select name="Label" all="All labels" value={label} onChange={setLabel}>
+          </FilterSelect>
+          <FilterSelect name="Label" all="All labels" value={label} onChange={setLabel}>
             {labels.map((l) => (
               <option key={l}>{l}</option>
             ))}
-          </Select>
+          </FilterSelect>
         </div>
         <TabsContent value={tab}>
           {issues.isPending && (
@@ -116,32 +117,5 @@ export default function IssuesPage() {
         </TabsContent>
       </Tabs>
     </AppShell>
-  )
-}
-
-/** A native select whose first option clears the filter. */
-function Select({
-  name,
-  all,
-  value,
-  onChange,
-  children,
-}: {
-  name: string
-  all: string
-  value: string
-  onChange: (value: string) => void
-  children: React.ReactNode
-}) {
-  return (
-    <select
-      aria-label={name}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      className="h-8 max-w-48 rounded-lg border border-input bg-input/30 px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-    >
-      <option value="">{all}</option>
-      {children}
-    </select>
   )
 }

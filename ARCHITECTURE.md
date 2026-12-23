@@ -21,7 +21,7 @@ Non-goals for now: hosting it online, multi-user, a database.
             ┌──────────────── browser ────────────────┐
             │  web/ (React + Vite)                     │
             │  Dashboard · Inbox · Projects ·          │
-            │  Issues · Ideas                          │
+            │  Issues · Board · Ideas                  │
             └───────────────┬─────────────────────────┘
                             │ HTTP JSON (localhost)
 ┌───────────────────────────▼───────────────────────────┐
@@ -36,6 +36,7 @@ Non-goals for now: hosting it online, multi-user, a database.
 │                        │     ├─ project.rs one project: README, milestones, contributors, languages and other properties
 │                        │     ├─ events.rs   one project: latest pushes, issues, PRs, releases and comments
 │                        │     ├─ issues.rs  issue search across the selected projects, one issue in full, create, comment, close and reopen
+│                        │     ├─ board.rs   issues by GitHub Project status, change a status
 │                        │     └─ notifications.rs GitHub notifications of the selected projects: list, mark read
 └────────────────────────┴───────────────────────────────┘
                             │
@@ -66,6 +67,8 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 **Project activity.** The Activity tab: `GET /api/projects/{owner}/{repo}/events` → who did what, grouped by day. It comes from GitHub's events API (last 100 events; GitHub can deliver them late). Branch, star, fork, label and assignee events are left out.
 
 **Issues (`/issues`).** `GET /api/issues?filter=` per tab (All, Assigned to me, Created by me, Mentions). The search box and the project and label filters run in the browser on that list.
+
+**Board (`/board`).** `GET /api/board` → Todo, In Progress and Done columns across the selected projects. The status is the Status field of the repo's first open GitHub Project board that has those three values. An open issue counts as Todo unless its board says In Progress; Done is the last 10 closed per project. Dragging a card (or its status menu) calls `PUT .../issues/{number}/status`, which closes or reopens the issue to match, adds it to the board if it isn't there and sets the field. Repos without a board can't have In Progress issues.
 
 **Issue (`/projects/{owner}/{repo}/issues/{n}`).** One issue: body, sub-issues, activity, a properties panel, a comment box, and close / reopen. Bodies are HTML that GitHub already sanitized. Previous / next follow the list the issue was opened from, kept in the tab's `sessionStorage`.
 
@@ -103,7 +106,7 @@ Private repos can't use raw GitHub URLs from the browser, so the server fetches 
 
 ```
 Cargo.toml              # workspace
-crates/core/src/{lib,gh,meta,store,activity,overview,ideas,issues,notifications,project,events}.rs   # package `pop-core` ("core" would shadow Rust's built-in crate)
+crates/core/src/{lib,gh,meta,store,activity,overview,ideas,issues,notifications,project,events,board}.rs   # package `pop-core` ("core" would shadow Rust's built-in crate)
 crates/server/src/main.rs
 crates/mcp/src/main.rs
 web/                    # Vite app (bun); `bun run build` → web/dist, served by the server
@@ -145,6 +148,8 @@ pinned = true           # optional, shows first
 | `PATCH /api/projects/{owner}/{repo}/issues/{number}` `{state}` | Closes (`closed`) or reopens (`open`) an issue |
 | `POST /api/projects/{owner}/{repo}/issues/{number}/comments` `{body}` | Comments on an issue (Markdown) |
 | `POST /api/projects/{owner}/{repo}/ideas` `{title, body}` | Creates an `idea` issue (and the `idea` label if missing) |
+| `GET /api/board` | Open issues (up to 100 per project) and the last 10 closed ones of the selected projects, each with its status |
+| `PUT /api/projects/{owner}/{repo}/issues/{number}/status` `{status}` | Sets `todo`, `in-progress` or `done` on the project's board, and closes or reopens the issue to match |
 | `GET /api/ideas` | Open `idea` issues across the selected projects, newest first |
 | `GET /api/issues?filter=` | Open issues across the selected projects (ideas included), last updated first; `filter` is `all` (default), `assigned`, `created` or `mentions` |
 | `GET /api/notifications` | Unread GitHub notifications of the selected projects, newest first; `?all` includes read ones |
