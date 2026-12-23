@@ -49,7 +49,7 @@ impl fmt::Display for GhError {
             ),
             Self::MissingPackagesScope => write!(
                 f,
-                "the `gh` login can't read GitHub Packages. Run `gh auth refresh -s read:packages`"
+                "The `gh` login can't read GitHub Packages. Run `gh auth refresh -s read:packages`"
             ),
             Self::GraphQl(msgs) => write!(f, "GitHub GraphQL error: {}", msgs.join("; ")),
             Self::NotFound(msg) => write!(f, "not found on GitHub: {msg}"),
