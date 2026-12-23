@@ -19,6 +19,7 @@ use pop_core::notifications::{self, Notification};
 use pop_core::overview::{self, Overview};
 use pop_core::project::{self, ProjectOverview};
 use pop_core::store::{self, StoreError};
+use pop_core::timeline;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tower_http::services::{ServeDir, ServeFile};
@@ -97,6 +98,7 @@ async fn main() {
         )
         .route("/api/board", get(get_board))
         .route("/api/calendar", get(get_calendar))
+        .route("/api/timeline", get(get_timeline))
         .route("/api/issues", get(list_issues))
         .route("/api/notifications", get(list_notifications))
         .route(
@@ -472,6 +474,16 @@ async fn get_calendar(
     })?;
     let repos: Vec<String> = store::load(&s.store)?.into_iter().map(|p| p.repo).collect();
     Ok(Json(calendar::calendar(&repos, range).await?))
+}
+
+/// Milestones and releases per selected project, pinned projects first.
+async fn get_timeline(
+    State(s): State<Shared>,
+    Query(r): Query<Refresh>,
+) -> Result<Json<Vec<timeline::Project>>, ApiError> {
+    r.apply();
+    let repos: Vec<String> = ordered_projects(&s)?.into_iter().map(|p| p.repo).collect();
+    Ok(Json(timeline::timeline(&repos).await?))
 }
 
 #[derive(Deserialize)]

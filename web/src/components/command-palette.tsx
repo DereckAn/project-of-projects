@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarDays, CircleDot, CirclePlus, FolderGit2, Inbox, LayoutDashboard, Lightbulb, RefreshCw, SquareKanban } from 'lucide-react'
+import { CalendarDays, ChartNoAxesGantt, CircleDot, CirclePlus, FolderGit2, Inbox, LayoutDashboard, Lightbulb, RefreshCw, SquareKanban } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import {
@@ -26,6 +26,7 @@ const PAGES = [
   { href: '/issues', label: 'Issues', icon: CircleDot },
   { href: '/board', label: 'Board', icon: SquareKanban },
   { href: '/calendar', label: 'Calendar', icon: CalendarDays },
+  { href: '/timeline', label: 'Timeline', icon: ChartNoAxesGantt },
   { href: '/ideas', label: 'Ideas', icon: Lightbulb },
 ]
 
