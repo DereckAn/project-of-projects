@@ -2,7 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import { CircleDot, ExternalLink, GitPullRequest, Lightbulb, Lock, Tag } from 'lucide-react'
 
 import { AppShell, Notice, ProjectChip, RefreshButton, StatCard } from '@/components/app-shell'
-import { PeopleAvatars, PersonAvatar } from '@/components/person-avatar'
+import { type Issue, IssueRow } from '@/components/issue-row'
+import { PersonAvatar } from '@/components/person-avatar'
 import { Badge } from '@/components/ui/badge'
 import { buttonVariants } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -55,17 +56,6 @@ type Commit = {
   url: string
   author: string | null
   authorAvatar: string | null
-}
-
-type Issue = {
-  number: number
-  title: string
-  url: string
-  updatedAt: string
-  author: string | null
-  authorAvatar: string | null
-  assignees: { login: string; avatarUrl: string }[]
-  labels: { name: string; color: string }[]
 }
 
 type PullRequest = {
@@ -286,24 +276,7 @@ function IssueList({
   return (
     <List more={more} moreLabel={moreLabel} shown={items.length} total={total}>
       {items.map((i) => (
-        <Row key={i.number}>
-          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-            <CircleDot className="size-4 shrink-0 text-emerald-400" />
-            <span className="w-12 shrink-0 font-mono text-xs text-muted-foreground">#{i.number}</span>
-            <External href={i.url}>{i.title}</External>
-            {i.labels.map((l) => (
-              <Badge key={l.name} variant="outline" className="rounded-full font-normal text-muted-foreground">
-                <span className="size-1.5 rounded-full" style={{ backgroundColor: `#${l.color}` }} />
-                {l.name}
-              </Badge>
-            ))}
-          </span>
-          <Meta>
-            <PersonAvatar login={i.author} avatarUrl={i.authorAvatar} className="mr-1 inline-flex align-middle" />
-            {i.author ?? 'unknown'} · updated {date(i.updatedAt)}
-          </Meta>
-          <PeopleAvatars people={i.assignees} />
-        </Row>
+        <IssueRow key={i.number} issue={i} />
       ))}
     </List>
   )
