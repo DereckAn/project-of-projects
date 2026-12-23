@@ -287,7 +287,7 @@ pub async fn commit_diff(repo: &str, sha: &str) -> Result<CommitDiff, GhError> {
 }
 
 /// The query's response shape, converted into the flatter public types above.
-mod raw {
+pub(crate) mod raw {
     use serde::Deserialize;
 
     use super::{Label, Release};

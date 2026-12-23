@@ -11,6 +11,7 @@ use axum::{Json, Router};
 use pop_core::activity::{self, Activity, CommitDiff};
 use pop_core::gh::{self, GhError};
 use pop_core::ideas::{self, Idea};
+use pop_core::issues::{self, RepoIssue};
 use pop_core::notifications::{self, Notification};
 use pop_core::overview::{self, Overview};
 use pop_core::store::{self, StoreError};
@@ -68,6 +69,7 @@ async fn main() {
             "/api/projects/{owner}/{repo}/ideas",
             axum::routing::post(create_idea),
         )
+        .route("/api/issues", get(list_issues))
         .route("/api/notifications", get(list_notifications))
         .route(
             "/api/notifications/read",
@@ -325,6 +327,23 @@ async fn create_idea(
         StatusCode::CREATED,
         Json(json!({ "number": number, "url": url })),
     ))
+}
+
+#[derive(Deserialize)]
+struct IssuesQuery {
+    #[serde(default)]
+    filter: issues::Filter,
+}
+
+/// Open issues across the selected projects; 400 for an unknown `?filter`.
+async fn list_issues(
+    State(s): State<Shared>,
+    Query(r): Query<Refresh>,
+    Query(q): Query<IssuesQuery>,
+) -> Result<Json<Vec<RepoIssue>>, ApiError> {
+    r.apply();
+    let repos: Vec<String> = store::load(&s.store)?.into_iter().map(|p| p.repo).collect();
+    Ok(Json(issues::search(&repos, q.filter).await?))
 }
 
 /// `?all` also returns notifications that are already read.
