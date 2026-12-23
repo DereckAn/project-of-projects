@@ -34,6 +34,7 @@ Non-goals for now: hosting it online, multi-user, a database.
 │                        │     ├─ overview.rs one query for all selected projects: numbers, failing CI, recent activity
 │                        │     ├─ ideas.rs    `idea` issues: create, list across projects
 │                        │     ├─ project.rs one project: README, milestones, contributors, languages and other properties
+│                        │     ├─ events.rs   one project: latest pushes, issues, PRs, releases and comments
 │                        │     ├─ issues.rs  issue search across the selected projects, one issue in full, create, comment, close and reopen
 │                        │     └─ notifications.rs GitHub notifications of the selected projects: list, mark read
 └────────────────────────┴───────────────────────────────┘
@@ -61,6 +62,8 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 **Inbox (`/inbox`).** `GET /api/notifications?all` → All / Unread / Mentions tabs grouped by day, with a detail pane. The sidebar's unread badge uses the same query. Marking as read updates GitHub first, then the page.
 
 **Project overview.** The project page opens on its Overview tab: `GET /api/projects/{owner}/{repo}/overview` → issue progress, milestones, README and a properties panel. The browser points the README's relative images at `/api/img` and its relative links at GitHub.
+
+**Project activity.** The Activity tab: `GET /api/projects/{owner}/{repo}/events` → who did what, grouped by day. It comes from GitHub's events API (last 100 events; GitHub can deliver them late). Branch, star, fork, label and assignee events are left out.
 
 **Issues (`/issues`).** `GET /api/issues?filter=` per tab (All, Assigned to me, Created by me, Mentions). The search box and the project and label filters run in the browser on that list.
 
@@ -100,7 +103,7 @@ Private repos can't use raw GitHub URLs from the browser, so the server fetches 
 
 ```
 Cargo.toml              # workspace
-crates/core/src/{lib,gh,meta,store,activity,overview,ideas,issues,notifications,project}.rs   # package `pop-core` ("core" would shadow Rust's built-in crate)
+crates/core/src/{lib,gh,meta,store,activity,overview,ideas,issues,notifications,project,events}.rs   # package `pop-core` ("core" would shadow Rust's built-in crate)
 crates/server/src/main.rs
 crates/mcp/src/main.rs
 web/                    # Vite app (bun); `bun run build` → web/dist, served by the server
@@ -134,6 +137,7 @@ pinned = true           # optional, shows first
 | `PATCH /api/projects/{owner}/{repo}` `{pinned}` | Pin or unpin a selected project (pinned ones list first) |
 | `GET /api/projects/{owner}/{repo}` | Commits, issues, PRs, releases, metadata, images |
 | `GET /api/projects/{owner}/{repo}/overview` | README as HTML (rendered by GitHub), milestones with due dates and open / closed issue counts, contributors, topics, languages, stars, license, created and pushed dates, open and closed issue counts |
+| `GET /api/projects/{owner}/{repo}/events` | Latest pushes, issues and PRs opened / closed / merged, reviews, comments and releases, with who did each, newest first |
 | `GET /api/projects/{owner}/{repo}/commits/{sha}` | Commit diff |
 | `GET /api/projects/{owner}/{repo}/issues/{number}` | One issue: body as HTML (rendered by GitHub), labels, assignees, milestone, parent, sub-issues, and its comments and events, oldest first |
 | `GET /api/projects/{owner}/{repo}/labels` | The repo's labels (first 100, by name) |

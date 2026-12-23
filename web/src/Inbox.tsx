@@ -18,7 +18,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { repoName } from '@/lib/project'
-import { cn, timeAgo } from '@/lib/utils'
+import { cn, groupByDay, timeAgo } from '@/lib/utils'
 
 import { type Notification, send, useNotifications, useNow } from './api'
 
@@ -165,15 +165,9 @@ function Days({
   onSelect: (id: string) => void
 }) {
   const now = useNow(60_000)
-  const byDay = new Map<string, Notification[]>()
-  for (const n of items) {
-    const day = new Date(n.updatedAt).toLocaleDateString(undefined, { dateStyle: 'full' })
-    byDay.set(day, [...(byDay.get(day) ?? []), n])
-  }
-
   return (
     <div className="overflow-hidden rounded-lg bg-card ring-1 ring-foreground/10">
-      {[...byDay].map(([day, list]) => (
+      {groupByDay(items, (n) => n.updatedAt).map(([day, list]) => (
         <section key={day}>
           <h2 className="border-b bg-muted/40 px-4 py-2 text-xs font-medium text-muted-foreground">{day}</h2>
           <ul className="divide-y border-b">
