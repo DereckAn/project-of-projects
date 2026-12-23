@@ -40,6 +40,7 @@ Non-goals for now: hosting it online, multi-user, a database.
 │                        │     ├─ board.rs   issues by GitHub Project status, change a status
 │                        │     ├─ calendar.rs milestones due, releases and merged PRs in a period
 │                        │     ├─ timeline.rs milestones and releases per selected project
+│                        │     ├─ releases.rs one project: releases with their files, GitHub Packages
 │                        │     └─ notifications.rs GitHub notifications of the selected projects: list, mark read
 └────────────────────────┴───────────────────────────────┘
                             │
@@ -87,6 +88,8 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 - M1 (manual): the card shows `gh repo clone owner/repo && cd repo && bunx da-proj --init`, ready to copy.
 - M4 (automated): projects-cli gets a non-interactive mode (`--init --yes --from <json>`). The server clones into a cache dir, runs it with values typed in a dashboard form, pushes a branch and opens a PR with `gh pr create`. The repo becomes selectable once the PR merges. A PR, not a direct push, so nothing lands on `main` unreviewed.
 
+**Releases and packages.** `GET /api/projects/{o}/{r}/releases` → releases through REST, because GraphQL refuses about 1000 files in one query. Packages can only be listed per owner and per type, so `releases.rs` lists the owner's container, npm, Maven, NuGet and RubyGems packages (cached) and keeps those linked to the repo. Without the `read:packages` scope the releases still load, and the response says how to add it.
+
 **Project view.** One GraphQL query per project: default-branch history (oid, headline, committedDate, additions, deletions, author), open issues, open PRs (with review state and checks), releases, and the metadata blob. Commit diffs load on demand (`gh api repos/{o}/{r}/commits/{sha}`).
 
 **Images and progress.** Images come from each repo's `proj-images/` (already created by projects-cli):
@@ -113,7 +116,7 @@ Private repos can't use raw GitHub URLs from the browser, so the server fetches 
 
 ```
 Cargo.toml              # workspace
-crates/core/src/{lib,gh,meta,store,activity,overview,ideas,issues,notifications,project,events,board,calendar,timeline}.rs   # package `pop-core` ("core" would shadow Rust's built-in crate)
+crates/core/src/{lib,gh,meta,store,activity,overview,ideas,issues,notifications,project,events,board,calendar,timeline,releases}.rs   # package `pop-core` ("core" would shadow Rust's built-in crate)
 crates/server/src/main.rs
 crates/mcp/src/main.rs
 web/                    # Vite app (bun); `bun run build` → web/dist, served by the server
@@ -138,7 +141,7 @@ pinned = true           # optional, shows first
 
 | Route | Returns |
 |---|---|
-| `GET /api/repos` | All my repos + `initialized` flag, cover path, metadata `status`, open/closed issue counts and default-branch CI state |
+| `GET /api/repos` | All my repos + `initialized` flag, cover path, metadata `status`, open/closed issue counts, default-branch CI state, latest release (tag, date, downloads) and package types (null when packages can't be read) |
 | `GET /api/overview` | Open issues, ideas, open PRs and commits in the last 7 days, in total and per selected project; projects with failing default-branch CI; the 15 latest commits, issues and PRs across them |
 | `POST /api/refresh` | Clears the GitHub cache (the Refresh button); responses built from GitHub data carry `x-synced-at` (Unix seconds of the oldest data used) |
 | `GET /api/projects` | Selected projects with summary stats |
@@ -165,7 +168,7 @@ pinned = true           # optional, shows first
 | `POST /api/notifications/{id}/read` | Marks one notification as read on GitHub |
 | `POST /api/notifications/read` | Marks all notifications of the selected projects as read (other repos are left alone) |
 | `GET /api/img/{owner}/{repo}/{*path}` | Image bytes (proxied) |
-| `GET /api/projects/{owner}/{repo}/releases` | Releases with their files, and the repo's GitHub Packages |
+| `GET /api/projects/{owner}/{repo}/releases` | The newest 100 releases with their files (size, downloads, link), and the packages linked to the repo (`packages: null` + `packagesError` when they can't be read) |
 | `POST /api/projects/{owner}/{repo}/releases` (multipart: tag, notes, files) | Creates a release with `gh release create` |
 
 ## MCP tools (planned)
@@ -184,7 +187,7 @@ pinned = true           # optional, shows first
 | `MODRINTH_TOKEN` | unset | Only for publishing mod versions to Modrinth (#33) |
 | `GH_TOKEN` | unset | Used by `gh` inside the container; set from the host with `gh auth token` |
 
-Requires `gh auth status` with the `repo`, `read:org`, `project` and `read:packages` scopes (`gh auth refresh -s read:packages`).
+Requires `gh auth status` with the `repo`, `read:org` and `project` scopes, plus `read:packages` to see packages (`gh auth refresh -s read:packages`).
 
 ## Deployment and operations
 
