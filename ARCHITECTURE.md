@@ -27,13 +27,13 @@ Non-goals for now: hosting it online, multi-user, a database.
 ┌───────────────────────────▼───────────────────────────┐
 │ crates/server (Axum)  ─┐                               │
 │ crates/mcp   (rmcp)   ─┼──► crates/core                │
-│                        │     ├─ gh.rs   shells out to `gh api graphql` / `gh issue create`
+│                        │     ├─ gh.rs   shells out to `gh api` (GraphQL and REST)
 │                        │     ├─ meta.rs parses .project-metadata.mdx (front matter)
 │                        │     ├─ store.rs reads/writes projects.toml
 │                        │     ├─ activity.rs one query per project: commits, issues, PRs, releases
 │                        │     ├─ overview.rs one query for all selected projects: numbers, failing CI, recent activity
-│                        │     ├─ ideas.rs    `idea` issues: create (gh issue create), list across projects
-│                        │     ├─ issues.rs  issue search across the selected projects, one issue in full, comment, close and reopen
+│                        │     ├─ ideas.rs    `idea` issues: create, list across projects
+│                        │     ├─ issues.rs  issue search across the selected projects, one issue in full, create, comment, close and reopen
 │                        │     └─ notifications.rs GitHub notifications of the selected projects: list, mark read
 └────────────────────────┴───────────────────────────────┘
                             │
@@ -79,7 +79,7 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 
 Private repos can't use raw GitHub URLs from the browser, so the server fetches `GET /api/img/{owner}/{repo}/{path}` through `gh api ... -H "Accept: application/vnd.github.raw"`.
 
-**Ideas.** An idea is a GitHub issue with the `idea` label in the project's repo. Dashboard form → `gh issue create --label idea`. From Claude, `/gh-issue-flow` does the same and also adds it to the Project board. The dashboard lists `idea` issues separately from the other issues.
+**Ideas.** An idea is a GitHub issue with the `idea` label in the project's repo. Dashboard form → a new issue with the `idea` label. The New issue dialog (project page and ⌘K) creates any other issue, with the labels you pick. From Claude, `/gh-issue-flow` does the same and also adds it to the Project board. The dashboard lists `idea` issues separately from the other issues.
 
 ## Stack
 
@@ -132,6 +132,8 @@ pinned = true           # optional, shows first
 | `GET /api/projects/{owner}/{repo}` | Commits, issues, PRs, releases, metadata, images |
 | `GET /api/projects/{owner}/{repo}/commits/{sha}` | Commit diff |
 | `GET /api/projects/{owner}/{repo}/issues/{number}` | One issue: body as HTML (rendered by GitHub), labels, assignees, milestone, parent, sub-issues, and its comments and events, oldest first |
+| `GET /api/projects/{owner}/{repo}/labels` | The repo's labels (first 100, by name) |
+| `POST /api/projects/{owner}/{repo}/issues` `{title, body, labels}` | Creates an issue; returns its number and URL |
 | `PATCH /api/projects/{owner}/{repo}/issues/{number}` `{state}` | Closes (`closed`) or reopens (`open`) an issue |
 | `POST /api/projects/{owner}/{repo}/issues/{number}/comments` `{body}` | Comments on an issue (Markdown) |
 | `POST /api/projects/{owner}/{repo}/ideas` `{title, body}` | Creates an `idea` issue (and the `idea` label if missing) |

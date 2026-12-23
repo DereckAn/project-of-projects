@@ -343,6 +343,38 @@ pub async fn detail(repo: &str, number: u32) -> Result<IssueDetail, GhError> {
     Ok(raw.into())
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewIssue {
+    pub number: u32,
+    #[serde(rename(deserialize = "html_url"))]
+    pub url: String,
+}
+
+/// Opens an issue in `repo`; `body` is Markdown.
+pub async fn create(
+    repo: &str,
+    title: &str,
+    body: &str,
+    labels: &[String],
+) -> Result<NewIssue, GhError> {
+    let issue = json!({ "title": title, "body": body, "labels": labels });
+    let out = gh::send("POST", &format!("repos/{repo}/issues"), Some(issue)).await?;
+    serde_json::from_slice(&out).map_err(|e| GhError::Other(format!("unexpected response: {e}")))
+}
+
+/// The labels of `repo`, by name (the first 100).
+pub async fn labels(repo: &str) -> Result<Vec<Label>, GhError> {
+    #[derive(Deserialize)]
+    struct Repo {
+        labels: raw::Nodes<Label>,
+    }
+    let fields =
+        "labels(first: 100, orderBy: {field: NAME, direction: ASC}) { nodes { name color } }";
+    let repos = [repo.to_string()];
+    let data: Vec<Repo> = gh::per_repo(&repos, "", fields, Default::default()).await?;
+    Ok(data.into_iter().flat_map(|r| r.labels.nodes).collect())
+}
+
 /// Comments on an issue; `body` is Markdown.
 pub async fn comment(repo: &str, number: u32, body: &str) -> Result<(), GhError> {
     let path = format!("repos/{repo}/issues/{number}/comments");
@@ -407,6 +439,16 @@ mod tests {
                     "kind": "PullRequest", "repo": "me/app", "number": 9, "title": "t", "url": "u" } },
                 { "kind": "reopened", "createdAt": "4", "actor": me }
             ])
+        );
+    }
+
+    #[test]
+    fn new_issue_links_to_the_web_page() {
+        let api = json!({ "number": 5, "url": "https://api.github.com/x", "html_url": "https://github.com/x" });
+        let issue: NewIssue = serde_json::from_value(api).unwrap();
+        assert_eq!(
+            serde_json::to_value(issue).unwrap(),
+            json!({ "number": 5, "url": "https://github.com/x" })
         );
     }
 

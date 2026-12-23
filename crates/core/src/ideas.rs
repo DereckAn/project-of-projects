@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Map;
 
 use crate::gh::{self, GhError};
+use crate::issues::{self, NewIssue};
 
 pub const LABEL: &str = "idea";
 
@@ -22,29 +23,9 @@ pub struct Idea {
 }
 
 /// Opens an `idea` issue in `repo` (creating the label first if the repo lacks it).
-/// Returns the new issue's number and URL.
-pub async fn create(repo: &str, title: &str, body: &str) -> Result<(u32, String), GhError> {
+pub async fn create(repo: &str, title: &str, body: &str) -> Result<NewIssue, GhError> {
     ensure_label(repo).await?;
-    let out = gh::run(
-        &[
-            "issue", "create", "--repo", repo, "--title", title, "--body", body, "--label", LABEL,
-        ],
-        b"",
-    )
-    .await?;
-    if !out.status.success() {
-        return Err(gh::rest_error(&String::from_utf8_lossy(&out.stderr)));
-    }
-    // gh prints the new issue's URL, e.g. https://github.com/me/app/issues/12
-    let url = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    let number = url
-        .rsplit('/')
-        .next()
-        .and_then(|n| n.parse().ok())
-        .ok_or_else(|| GhError::Other(format!("unexpected gh output: {url}")))?;
-    // The cached idea and activity lists are now stale.
-    gh::clear_cache();
-    Ok((number, url))
+    issues::create(repo, title, body, &[LABEL.to_string()]).await
 }
 
 /// Creates the `idea` label; a label that already exists is left as it is.
