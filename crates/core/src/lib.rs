@@ -12,3 +12,4 @@ pub mod notifications;
 pub mod overview;
 pub mod project;
 pub mod store;
+pub mod timeline;

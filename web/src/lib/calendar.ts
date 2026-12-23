@@ -24,3 +24,19 @@ export function monthDays(first: Date): Date[] {
   const weeks = Math.ceil((first.getDay() + inMonth) / 7)
   return Array.from({ length: weeks * 7 }, (_, i) => addDays(start, i))
 }
+
+/** The timeline's column sizes. */
+export type Unit = 'week' | 'month' | 'quarter'
+
+/** Local midnight of the first day of the week (Sunday), month or quarter `d` is in. */
+export function unitStart(unit: Unit, d: Date): Date {
+  if (unit === 'week') return addDays(d, -d.getDay())
+  const month = unit === 'month' ? d.getMonth() : d.getMonth() - (d.getMonth() % 3)
+  return new Date(d.getFullYear(), month, 1)
+}
+
+/** `start` (from [`unitStart`]) moved by `n` units. */
+export function addUnits(unit: Unit, start: Date, n: number): Date {
+  if (unit === 'week') return addDays(start, n * 7)
+  return new Date(start.getFullYear(), start.getMonth() + n * (unit === 'month' ? 1 : 3), 1)
+}

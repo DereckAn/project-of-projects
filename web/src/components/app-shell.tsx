@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarDays, CircleDot, FolderGit2, History, Inbox, LayoutDashboard, Lightbulb, RefreshCw, Search, SquareKanban, Star } from 'lucide-react'
+import { CalendarDays, ChartNoAxesGantt, CircleDot, FolderGit2, History, Inbox, LayoutDashboard, Lightbulb, RefreshCw, Search, SquareKanban, Star } from 'lucide-react'
 import { useState } from 'react'
 
 import { CommandPalette } from '@/components/command-palette'
@@ -147,6 +147,13 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
       label: 'Calendar',
       icon: CalendarDays,
       active: path === '/calendar',
+      badge: undefined,
+    },
+    {
+      href: '/timeline',
+      label: 'Timeline',
+      icon: ChartNoAxesGantt,
+      active: path === '/timeline',
       badge: undefined,
     },
     {

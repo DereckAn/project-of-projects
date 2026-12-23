@@ -8,6 +8,7 @@ import InboxPage from './Inbox'
 import IssueDetailPage from './IssueDetail'
 import IssuesPage from './Issues'
 import ProjectPage from './Project'
+import TimelinePage from './Timeline'
 
 // ponytail: path matching by hand; switch to a router once there are more pages.
 export default function App() {
@@ -16,6 +17,7 @@ export default function App() {
   if (path === '/issues') return <IssuesPage />
   if (path === '/board') return <BoardPage />
   if (path === '/calendar') return <CalendarPage />
+  if (path === '/timeline') return <TimelinePage />
   if (path === '/ideas') return <IdeasPage />
   const commit = path.match(/^\/projects\/([^/]+\/[^/]+)\/commits\/([0-9a-f]+)$/i)
   if (commit) return <CommitDiffPage repo={commit[1]} sha={commit[2]} />
