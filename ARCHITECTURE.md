@@ -90,6 +90,10 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 
 **Releases and packages.** `GET /api/projects/{o}/{r}/releases` → releases through REST, because GraphQL refuses about 1000 files in one query. Packages can only be listed per owner and per type, so `releases.rs` lists the owner's container, npm, Maven, NuGet and RubyGems packages (cached) and keeps those linked to the repo. Without the `read:packages` scope the releases still load, and the response says how to add it. The project page's Releases tab lists the versions with download links, and each package with its install command (Maven links to GitHub instead). Catalog cards and rows show the latest version, its downloads and the package types.
 
+**Publish a release.** The New release form on the Releases tab → `POST /api/projects/{o}/{r}/releases` (multipart). The server streams the files into a private temp folder, runs `gh release create`, and deletes the folder. `gh` keeps the release a draft until every file is uploaded. File names are reduced to letters, digits and `.-_+` first, as GitHub would do, because `gh` gives `#`, `*` and `[]` a meaning.
+
+**Writes from other sites.** The server refuses any write whose `Sec-Fetch-Site` header says another website sent it. JSON calls already fail there (CORS), but any page can submit a file form to localhost.
+
 **Project view.** One GraphQL query per project: default-branch history (oid, headline, committedDate, additions, deletions, author), open issues, open PRs (with review state and checks), releases, and the metadata blob. Commit diffs load on demand (`gh api repos/{o}/{r}/commits/{sha}`).
 
 **Images and progress.** Images come from each repo's `proj-images/` (already created by projects-cli):
@@ -169,7 +173,7 @@ pinned = true           # optional, shows first
 | `POST /api/notifications/read` | Marks all notifications of the selected projects as read (other repos are left alone) |
 | `GET /api/img/{owner}/{repo}/{*path}` | Image bytes (proxied) |
 | `GET /api/projects/{owner}/{repo}/releases` | The newest 100 releases with their files (size, downloads, link), and the packages linked to the repo (`packages: null` + `packagesError` when they can't be read) |
-| `POST /api/projects/{owner}/{repo}/releases` (multipart: tag, notes, files) | Creates a release with `gh release create` |
+| `POST /api/projects/{owner}/{repo}/releases` (multipart: `tag`, `title`, `notes`, `draft`, `prerelease`, `files`) | Creates a release with `gh release create`; returns its URL |
 
 ## MCP tools (planned)
 

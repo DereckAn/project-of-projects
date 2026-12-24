@@ -1,5 +1,7 @@
 //! What a repo has published: releases with their files, and GitHub Packages.
 
+use std::path::PathBuf;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -126,11 +128,102 @@ pub async fn packages(owner: &str) -> Result<Vec<Package>, GhError> {
     serde_json::from_value(all).map_err(|e| GhError::Other(format!("unexpected data: {e}")))
 }
 
+/// What the form sends for a new release, next to its files.
+#[derive(Debug, Default)]
+pub struct NewRelease {
+    /// Created from the default branch when the repo doesn't have it yet.
+    pub tag: String,
+    /// Empty: GitHub shows the tag instead.
+    pub title: String,
+    /// Markdown.
+    pub notes: String,
+    pub draft: bool,
+    pub prerelease: bool,
+}
+
+/// Creates a release with `files` attached and returns its URL. `gh` keeps it a draft
+/// until every file is uploaded, so a half-uploaded release is never public.
+pub async fn create(repo: &str, new: &NewRelease, files: &[PathBuf]) -> Result<String, GhError> {
+    let args = create_args(repo, new, files);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let out = gh::run(&args, new.notes.as_bytes()).await?;
+    gh::clear_cache();
+    if out.status.success() {
+        return Ok(String::from_utf8_lossy(&out.stdout).trim().to_string());
+    }
+    Err(
+        match gh::rest_error(&String::from_utf8_lossy(&out.stderr)) {
+            // Here 422 means GitHub refused the values, e.g. an invalid tag.
+            GhError::NotFound(msg) if msg.contains("HTTP 422") => GhError::Other(msg),
+            e => e,
+        },
+    )
+}
+
+fn create_args(repo: &str, new: &NewRelease, files: &[PathBuf]) -> Vec<String> {
+    let mut args: Vec<String> = ["release", "create", "--repo", repo, "--notes-file", "-"]
+        .map(String::from)
+        .into();
+    if !new.title.is_empty() {
+        args.extend(["--title".into(), new.title.clone()]);
+    }
+    if new.draft {
+        args.push("--draft".into());
+    }
+    if new.prerelease {
+        args.push("--prerelease".into());
+    }
+    // After `--`, a tag starting with `-` isn't read as a flag.
+    args.extend(["--".into(), new.tag.clone()]);
+    args.extend(files.iter().map(|f| f.to_string_lossy().into_owned()));
+    args
+}
+
+/// A safe name for an uploaded file, or None if nothing usable is left. GitHub replaces
+/// special characters with `.` anyway; doing it first keeps the file inside its folder
+/// and stops `gh` from reading `#` as a label and `*?[]` as a pattern.
+pub fn asset_name(name: &str) -> Option<String> {
+    let name = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    let safe: String = name
+        .chars()
+        .map(|c| match c {
+            '-' | '_' | '+' => c,
+            _ if c.is_ascii_alphanumeric() => c,
+            _ => '.',
+        })
+        .collect();
+    let safe = safe.trim_matches('.');
+    (!safe.is_empty()).then(|| safe.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn asset_names_are_safe() {
+        let name = |n| asset_name(n).unwrap_or_default();
+        assert_eq!(name("mod-1.0+mc1.21.jar"), "mod-1.0+mc1.21.jar");
+        assert_eq!(name("My Mod [1.21]#x*.jar"), "My.Mod..1.21..x..jar");
+        assert_eq!(name("../../.ssh/config"), "config");
+        assert_eq!(name("C:\\tmp\\a.exe"), "a.exe");
+        assert_eq!(asset_name(".."), None);
+        assert_eq!(asset_name("a/"), None);
+    }
+
+    #[test]
+    fn tag_is_never_a_flag() {
+        let new = NewRelease {
+            tag: "--repo=x/y".into(),
+            draft: true,
+            ..Default::default()
+        };
+        let args = create_args("me/app", &new, &["/t/a.jar".into()]);
+        assert_eq!(args[2..4], ["--repo", "me/app"]);
+        assert_eq!(args[6..], ["--draft", "--", "--repo=x/y", "/t/a.jar"]);
+    }
 
     #[test]
     fn reads_files_and_matches_packages() {
