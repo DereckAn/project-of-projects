@@ -24,6 +24,8 @@ pub struct Metadata {
     pub industry: Option<String>,
     pub timeline: Option<String>,
     pub details: Option<Vec<String>>,
+    /// Not in projects-cli's schema: the mod's slug, id or URL on Modrinth.
+    pub modrinth: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

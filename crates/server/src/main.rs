@@ -16,6 +16,7 @@ use pop_core::events::{self, Event};
 use pop_core::gh::{self, GhError};
 use pop_core::ideas::{self, Idea};
 use pop_core::issues::{self, IssueDetail, NewIssue, RepoIssue};
+use pop_core::modrinth;
 use pop_core::notifications::{self, Notification};
 use pop_core::overview::{self, Overview};
 use pop_core::project::{self, ProjectOverview};
@@ -88,6 +89,10 @@ async fn main() {
             get(project_releases)
                 .post(create_release)
                 .layer(DefaultBodyLimit::disable()),
+        )
+        .route(
+            "/api/projects/{owner}/{repo}/modrinth",
+            get(modrinth_target),
         )
         .route("/api/projects/{owner}/{repo}/labels", get(repo_labels))
         .route(
@@ -353,8 +358,29 @@ impl Drop for UploadDir {
     }
 }
 
+/// What the repo's metadata calls its Modrinth project, if it has one.
+async fn modrinth_project(repo: &str) -> Result<Option<String>, ApiError> {
+    let meta = gh::metadata(repo).await?;
+    Ok(meta.ok().and_then(|m| m.modrinth))
+}
+
+/// The repo's Modrinth project, or null when its metadata doesn't name one.
+async fn modrinth_target(
+    Path((owner, repo)): Path<(String, String)>,
+) -> Result<Json<Option<modrinth::Target>>, ApiError> {
+    let Some(project) = modrinth_project(&format!("{owner}/{repo}")).await? else {
+        return Ok(Json(None));
+    };
+    let target = modrinth::target(&project)
+        .await
+        .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))?;
+    Ok(Json(Some(target)))
+}
+
 /// Publishes a release from a multipart form: `tag`, `title`, `notes`, `draft` and
-/// `prerelease` (`true`), and any number of `files`. 201 with its URL.
+/// `prerelease` (`true`), and any number of `files`. With `modrinth` (JSON
+/// [`modrinth::Options`]) one of the files also goes to Modrinth; `modrinthOnly` (`true`)
+/// skips GitHub, to try again after only Modrinth failed. 201 with the URLs.
 async fn create_release(
     Path((owner, repo)): Path<(String, String)>,
     mut form: Multipart,
@@ -363,6 +389,8 @@ async fn create_release(
     let dir = UploadDir::new()?;
     let mut new = NewRelease::default();
     let mut files = Vec::new();
+    let mut to_modrinth: Option<modrinth::Options> = None;
+    let mut modrinth_only = false;
     while let Some(mut field) = form.next_field().await? {
         match field.name().unwrap_or_default() {
             "tag" => new.tag = field.text().await?.trim().to_string(),
@@ -370,6 +398,12 @@ async fn create_release(
             "notes" => new.notes = field.text().await?,
             "draft" => new.draft = field.text().await? == "true",
             "prerelease" => new.prerelease = field.text().await? == "true",
+            "modrinthOnly" => modrinth_only = field.text().await? == "true",
+            "modrinth" => {
+                let options = serde_json::from_str(&field.text().await?)
+                    .map_err(|e| bad(format!("modrinth: {e}")))?;
+                to_modrinth = Some(options);
+            }
             "files" => {
                 let given = field.file_name().unwrap_or_default().to_string();
                 let name = releases::asset_name(&given)
@@ -391,15 +425,52 @@ async fn create_release(
     if new.tag.is_empty() {
         return Err(bad("tag is required".into()));
     }
-    // Its own task, so closing the page doesn't stop the upload to GitHub halfway.
-    let url = tokio::spawn(async move {
-        let url = releases::create(&format!("{owner}/{repo}"), &new, &files).await;
-        drop(dir);
-        url
+    if modrinth_only && to_modrinth.is_none() {
+        return Err(bad("modrinthOnly needs modrinth".into()));
+    }
+    let repo = format!("{owner}/{repo}");
+    // Checked before publishing anything, so a typo doesn't leave half a release.
+    let to_modrinth = match to_modrinth {
+        None => None,
+        Some(options) => {
+            let project = modrinth_project(&repo).await?.ok_or_else(|| {
+                bad("the project's .project-metadata.mdx has no `modrinth` field".into())
+            })?;
+            let file = releases::asset_name(&options.file)
+                .map(|name| dir.0.join(name))
+                .filter(|path| files.contains(path))
+                .ok_or_else(|| bad(format!("`{}` was not uploaded", options.file)))?;
+            let target = modrinth::check(&project, &options).await.map_err(bad)?;
+            Some((target, options, file))
+        }
+    };
+    // Its own task, so closing the page doesn't stop the uploads halfway.
+    let published = tokio::spawn(async move {
+        let _dir = dir;
+        let url = if modrinth_only {
+            None
+        } else {
+            Some(releases::create(&repo, &new, &files).await?)
+        };
+        let modrinth = match &to_modrinth {
+            None => None,
+            Some((target, options, file)) => {
+                Some(modrinth::publish(target, options, &new, file).await)
+            }
+        };
+        // GitHub's release exists by now, so a refusal from Modrinth isn't a failed request.
+        let (modrinth_url, modrinth_error) = match modrinth {
+            None => (None, None),
+            Some(Ok(url)) => (Some(url), None),
+            Some(Err(e)) => (None, Some(e)),
+        };
+        Ok::<_, GhError>(json!({
+            "url": url, "modrinthUrl": modrinth_url, "modrinthError": modrinth_error
+        }))
     })
     .await
     .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
-    Ok((StatusCode::CREATED, Json(json!({ "url": url }))))
+    Ok((StatusCode::CREATED, Json(published)))
 }
 
 async fn commit_diff(

@@ -15,7 +15,7 @@ RUN cargo build --release -p server -p mcp
 
 FROM docker.io/library/debian:trixie-slim
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates git gh \
+ && apt-get install -y --no-install-recommends ca-certificates curl git gh \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=docker.io/oven/bun:1-slim /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=rust /src/target/release/server /src/target/release/mcp /usr/local/bin/

@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import { Upload, X } from 'lucide-react'
 import { useState } from 'react'
 
@@ -7,20 +8,45 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { getJson } from '@/api'
 import { repoName } from '@/lib/project'
 import { cn, fileSize } from '@/lib/utils'
+
+// Matches modrinth::Target in crates/core.
+type ModrinthTarget = {
+  title: string
+  url: string
+  gameVersions: string[]
+  loaders: string[]
+  hasToken: boolean
+}
+
+const list = (text: string) =>
+  text
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+
+/** The files Modrinth takes, the mod itself first and its sources and docs last. */
+function modFiles(files: File[]): File[] {
+  const extra = (f: File) => Number(/[-.](sources|dev|javadoc)\.jar$/.test(f.name))
+  return files
+    .filter((f) => /\.(jar|zip|mrpack|litemod)$/.test(f.name))
+    .sort((a, b) => extra(a) - extra(b))
+}
 
 /** Publishes a release of `repo` with files. Closing it keeps what was filled in. */
 export function NewReleaseDialog({
   repo,
   open,
   setOpen,
-  onCreated,
+  onPublished,
 }: {
   repo: string
   open: boolean
   setOpen: (open: boolean) => void
-  onCreated: () => void
+  /** `finished` is false when GitHub has the release but Modrinth refused it. */
+  onPublished: (finished: boolean) => void
 }) {
   const [tag, setTag] = useState('')
   const [title, setTitle] = useState('')
@@ -31,6 +57,23 @@ export function NewReleaseDialog({
   const [dragging, setDragging] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [useModrinth, setUseModrinth] = useState(false)
+  // Null until edited: then the mod's newest version on Modrinth fills them in.
+  const [gameVersions, setGameVersions] = useState<string | null>(null)
+  const [loaders, setLoaders] = useState<string | null>(null)
+  const [modFile, setModFile] = useState<string | null>(null)
+  // GitHub is done and only Modrinth is left.
+  const [onGitHub, setOnGitHub] = useState(false)
+  const modrinth = useQuery({
+    queryKey: ['modrinth', repo],
+    queryFn: () => getJson<ModrinthTarget | null>(`/api/projects/${repo}/modrinth`),
+    enabled: open,
+  })
+  const target = modrinth.data
+  const candidates = modFiles(files)
+  const chosenFile = candidates.find((f) => f.name === modFile) ?? candidates[0]
+  const gameVersionsText = gameVersions ?? target?.gameVersions.join(', ') ?? ''
+  const loadersText = loaders ?? target?.loaders.join(', ') ?? ''
 
   // A file chosen again replaces the earlier one with its name.
   const addFiles = (list: FileList) => {
@@ -48,11 +91,26 @@ export function NewReleaseDialog({
     form.set('notes', notes)
     form.set('draft', String(draft))
     form.set('prerelease', String(prerelease))
-    for (const f of files) form.append('files', f)
+    if (useModrinth) {
+      const options = {
+        file: chosenFile?.name,
+        gameVersions: list(gameVersionsText),
+        loaders: list(loadersText.toLowerCase()),
+      }
+      form.set('modrinth', JSON.stringify(options))
+      form.set('modrinthOnly', String(onGitHub))
+    }
+    for (const f of onGitHub ? [chosenFile] : files) form.append('files', f)
     try {
       const res = await fetch(`/api/projects/${repo}/releases`, { method: 'POST', body: form })
       if (!res.ok) throw new Error(await res.text())
-      onCreated()
+      const { modrinthError } = await res.json()
+      onPublished(!modrinthError)
+      if (modrinthError) {
+        setOnGitHub(true)
+        setError(`The release is on GitHub, but Modrinth refused it: ${modrinthError}`)
+        setSaving(false)
+      }
     } catch (err) {
       setError((err as Error).message)
       setSaving(false)
@@ -60,7 +118,11 @@ export function NewReleaseDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={(value) => setOpen(value)}>
+    <Dialog
+      open={open}
+      // Giving up on Modrinth: the release exists, so the next one starts empty.
+      onOpenChange={(value) => (!value && onGitHub && !saving ? onPublished(true) : setOpen(value))}
+    >
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>New release of {repoName(repo)}</DialogTitle>
@@ -163,13 +225,74 @@ export function NewReleaseDialog({
               Pre-release
             </Check>
           </div>
+          {modrinth.isError && <Notice tone="error">{modrinth.error.message}</Notice>}
+          {target && !target.hasToken && (
+            <Notice>To publish to Modrinth too, set MODRINTH_TOKEN and restart the server.</Notice>
+          )}
+          {target?.hasToken && (
+            <fieldset className="flex min-w-0 flex-col gap-3">
+              <Check checked={useModrinth} onChange={setUseModrinth} disabled={onGitHub}>
+                Also publish to Modrinth as {target.title}
+              </Check>
+              {useModrinth && (
+                <div className="flex flex-col gap-3 rounded-lg p-3 ring-1 ring-foreground/10">
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="modrinth-versions">Game versions</Label>
+                    <Input
+                      id="modrinth-versions"
+                      value={gameVersionsText}
+                      onChange={(e) => setGameVersions(e.target.value)}
+                      placeholder="1.21, 1.21.1"
+                      autoComplete="off"
+                      required
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="modrinth-loaders">Loaders</Label>
+                    <Input
+                      id="modrinth-loaders"
+                      value={loadersText}
+                      onChange={(e) => setLoaders(e.target.value)}
+                      placeholder="fabric, neoforge"
+                      autoComplete="off"
+                      required
+                    />
+                  </div>
+                  {candidates.length === 0 && <Notice>Add the mod's .jar above.</Notice>}
+                  {candidates.length > 1 && (
+                    <div className="flex flex-col gap-1.5">
+                      <Label htmlFor="modrinth-file">File to send</Label>
+                      <select
+                        id="modrinth-file"
+                        value={chosenFile.name}
+                        onChange={(e) => setModFile(e.target.value)}
+                        className="h-8 min-w-0 rounded-lg border border-input bg-background px-2 text-sm"
+                      >
+                        {candidates.map((f) => (
+                          <option key={f.name}>{f.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+              )}
+            </fieldset>
+          )}
           {error && (
             <div role="alert">
               <Notice tone="error">{error}</Notice>
             </div>
           )}
-          <Button type="submit" disabled={saving || !tag.trim()} className="self-end">
-            {saving ? (files.length ? 'Uploading…' : 'Saving…') : draft ? 'Save draft' : 'Publish release'}
+          <Button type="submit" disabled={saving || !tag.trim() || (useModrinth && !chosenFile)} className="self-end">
+            {saving
+              ? files.length
+                ? 'Uploading…'
+                : 'Saving…'
+              : onGitHub
+                ? 'Try Modrinth again'
+                : draft
+                  ? 'Save draft'
+                  : 'Publish release'}
           </Button>
         </form>
       </DialogContent>
@@ -180,10 +303,12 @@ export function NewReleaseDialog({
 function Check({
   checked,
   onChange,
+  disabled,
   children,
 }: {
   checked: boolean
   onChange: (checked: boolean) => void
+  disabled?: boolean
   children: React.ReactNode
 }) {
   return (
@@ -191,6 +316,7 @@ function Check({
       <input
         type="checkbox"
         checked={checked}
+        disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
         className="size-4 accent-primary"
       />

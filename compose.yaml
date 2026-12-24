@@ -10,6 +10,7 @@ services:
       - "127.0.0.1:4321:4321"
     environment:
       GH_TOKEN: ${GH_TOKEN:-}
+      MODRINTH_TOKEN: ${MODRINTH_TOKEN:-}
     volumes:
       - .:/data
       - clones:/cache/clones

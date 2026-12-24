@@ -40,7 +40,8 @@ Non-goals for now: hosting it online, multi-user, a database.
 │                        │     ├─ board.rs   issues by GitHub Project status, change a status
 │                        │     ├─ calendar.rs milestones due, releases and merged PRs in a period
 │                        │     ├─ timeline.rs milestones and releases per selected project
-│                        │     ├─ releases.rs one project: releases with their files, GitHub Packages
+│                        │     ├─ releases.rs one project: releases with their files, GitHub Packages; create a release
+│                        │     ├─ modrinth.rs publishes a mod version to Modrinth, through `curl`
 │                        │     └─ notifications.rs GitHub notifications of the selected projects: list, mark read
 └────────────────────────┴───────────────────────────────┘
                             │
@@ -92,6 +93,8 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 
 **Publish a release.** The New release form on the Releases tab → `POST /api/projects/{o}/{r}/releases` (multipart). The server streams the files into a private temp folder, runs `gh release create`, and deletes the folder. `gh` keeps the release a draft until every file is uploaded. File names are reduced to letters, digits and `.-_+` first, as GitHub would do, because `gh` gives `#`, `*` and `[]` a meaning.
 
+**Publish to Modrinth.** Offered in the New release form when the repo's `.project-metadata.mdx` has `modrinth: <slug, id or URL>`; game versions and loaders start from the mod's newest version there. The project, loaders, game versions and file type are checked before anything is published. GitHub goes first, then Modrinth: if only Modrinth fails, the response says so and the form can retry it alone. A GitHub draft becomes a Modrinth draft, a pre-release a beta, and tag `v1.2.0` version `1.2.0`. The token goes to `curl` through stdin, so it isn't in the process list.
+
 **Writes from other sites.** The server refuses any write whose `Sec-Fetch-Site` header says another website sent it. JSON calls already fail there (CORS), but any page can submit a file form to localhost.
 
 **Project view.** One GraphQL query per project: default-branch history (oid, headline, committedDate, additions, deletions, author), open issues, open PRs (with review state and checks), releases, and the metadata blob. Commit diffs load on demand (`gh api repos/{o}/{r}/commits/{sha}`).
@@ -120,7 +123,7 @@ Private repos can't use raw GitHub URLs from the browser, so the server fetches 
 
 ```
 Cargo.toml              # workspace
-crates/core/src/{lib,gh,meta,store,activity,overview,ideas,issues,notifications,project,events,board,calendar,timeline,releases}.rs   # package `pop-core` ("core" would shadow Rust's built-in crate)
+crates/core/src/{lib,gh,meta,store,activity,overview,ideas,issues,notifications,project,events,board,calendar,timeline,releases,modrinth}.rs   # package `pop-core` ("core" would shadow Rust's built-in crate)
 crates/server/src/main.rs
 crates/mcp/src/main.rs
 web/                    # Vite app (bun); `bun run build` → web/dist, served by the server
@@ -173,7 +176,8 @@ pinned = true           # optional, shows first
 | `POST /api/notifications/read` | Marks all notifications of the selected projects as read (other repos are left alone) |
 | `GET /api/img/{owner}/{repo}/{*path}` | Image bytes (proxied) |
 | `GET /api/projects/{owner}/{repo}/releases` | The newest 100 releases with their files (size, downloads, link), and the packages linked to the repo (`packages: null` + `packagesError` when they can't be read) |
-| `POST /api/projects/{owner}/{repo}/releases` (multipart: `tag`, `title`, `notes`, `draft`, `prerelease`, `files`) | Creates a release with `gh release create`; returns its URL |
+| `POST /api/projects/{owner}/{repo}/releases` (multipart: `tag`, `title`, `notes`, `draft`, `prerelease`, `files`, `modrinth`, `modrinthOnly`) | Creates a release with `gh release create`, and a Modrinth version when `modrinth` (`{file, gameVersions, loaders}`) is sent; returns `url`, `modrinthUrl` and `modrinthError`. `modrinthOnly` skips GitHub |
+| `GET /api/projects/{owner}/{repo}/modrinth` | The repo's Modrinth project with its newest version's game versions and loaders, and whether a token is set; null when the metadata names none |
 
 ## MCP tools (planned)
 
@@ -188,7 +192,7 @@ pinned = true           # optional, shows first
 | `POP_CACHE_TTL` | `60` | Seconds to cache GitHub responses |
 | `POP_CLONE_DIR` | `~/.cache/project-of-projects/clones` | Where M4 clones repos to run projects-cli |
 | `POP_DATA_DIR` | current directory | Folder holding `projects.toml` (the repo checkout, mounted at `/data` in the container) |
-| `MODRINTH_TOKEN` | unset | Only for publishing mod versions to Modrinth (#33) |
+| `MODRINTH_TOKEN` | unset | Modrinth token with the `VERSION_CREATE` scope; only for publishing mod versions there |
 | `GH_TOKEN` | unset | Used by `gh` inside the container; set from the host with `gh auth token` |
 
 Requires `gh auth status` with the `repo`, `read:org` and `project` scopes, plus `read:packages` to see packages (`gh auth refresh -s read:packages`).
@@ -245,6 +249,8 @@ Suggested order: M0 → M1 → M2 → M3 → M7 → M6 → M5 → M4 → M8. M7 
 
 | Date | Decision | Why | Issue |
 |---|---|---|---|
+| 2026-12-24 | A mod's Modrinth project is a `modrinth` field in `.project-metadata.mdx`, not in `projects.toml` | It belongs to the mod and travels with its repo; projects-cli's schema allows extra fields | #33 |
+| 2026-12-24 | Modrinth is called through `curl`, not an HTTP crate | Same pattern as `gh`; one multipart upload and four reads don't justify a TLS stack in the build | #33 |
 | 2026-12-23 | Issue status comes from the Status field of the repo's GitHub Project board: Todo, In Progress, Done. An open issue that isn't on the board counts as Todo, a closed one as Done | All 10 open boards already use these three values and match the issues' open / closed state, and `/gh-issue-flow` keeps them up to date. Labels would be a second copy to keep in sync, and nothing uses status labels today. Reading 10 boards takes one query (20 of 5,000 points per hour); changing a status takes one mutation | #76 |
 | 2026-12-23 | Planning dates come from milestones (`dueOn`) and releases (`publishedAt`), not from Project date fields | Milestones already group the work, and a due date shows on GitHub without a board. Only one board has date fields, and none of its items fill them in | #76 |
 | 2026-12-22 | Web app uses bun (install, build, dev) instead of npm; lockfile is `web/bun.lock` | One JS toolchain with projects-cli; faster installs. The image builds `web/` in `oven/bun` | — |
