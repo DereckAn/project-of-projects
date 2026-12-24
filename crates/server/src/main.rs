@@ -43,9 +43,8 @@ async fn main() {
         Ok(p) => p.parse().expect("POP_PORT must be a port number"),
         Err(_) => 4321,
     };
-    let data_dir = std::env::var("POP_DATA_DIR").unwrap_or_else(|_| ".".into());
     let state = Arc::new(AppState {
-        store: PathBuf::from(data_dir).join("projects.toml"),
+        store: store::path(),
         store_lock: Mutex::new(()),
     });
 

@@ -179,9 +179,17 @@ pinned = true           # optional, shows first
 | `POST /api/projects/{owner}/{repo}/releases` (multipart: `tag`, `title`, `notes`, `draft`, `prerelease`, `files`, `modrinth`, `modrinthOnly`) | Creates a release with `gh release create`, and a Modrinth version when `modrinth` (`{file, gameVersions, loaders}`) is sent; returns `url`, `modrinthUrl` and `modrinthError`. `modrinthOnly` skips GitHub |
 | `GET /api/projects/{owner}/{repo}/modrinth` | The repo's Modrinth project with its newest version's game versions and loaders, and whether a token is set; null when the metadata names none |
 
-## MCP tools (planned)
+## MCP tools
 
-`list_projects`, `project_activity(repo)`, `list_ideas(repo)`, `add_idea(repo, title, body)`, `check_initialized(repo)`.
+Served over stdio by `crates/mcp`, from the same `projects.toml` and `gh` login as the dashboard. Answers are JSON without the fields only a page needs (avatars, colors). `repo` must be exactly `owner/name`.
+
+| Tool | Returns |
+|---|---|
+| `list_projects` | The selected projects, pinned first, each with open issues, ideas and PRs, commits in the last 7 days and CI state |
+| `project_activity(repo)` | The same data as `GET /api/projects/{owner}/{repo}` |
+| `list_ideas(repo?)` | Open ideas of one project, or of all the selected ones |
+| `add_idea(repo, title, body?)` | Creates an `idea` issue; returns its number and URL. The only tool that writes |
+| `check_initialized(repo)` | Whether the repo has valid metadata, and if not, why |
 
 ## Configuration
 
@@ -216,7 +224,7 @@ Then open `http://localhost:4321`. The host's `gh` login can't be mounted (macOS
 
 **Native (for development).** `cargo run -p server` with `gh` logged in.
 
-The MCP server runs the same image: Claude Code's MCP config calls `docker run -i --rm -e GH_TOKEN -v <repo>:/data ghcr.io/dereckan/project-of-projects mcp`.
+The MCP server runs the same image (`docker run … mcp`) or natively as the `mcp` binary; the README has the `claude mcp add` commands. Claude Code starts it from any folder, so `POP_DATA_DIR` must be an absolute path.
 
 ## Roadmap
 

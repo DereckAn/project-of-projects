@@ -36,11 +36,22 @@ The New release form then offers to send the `.jar` to Modrinth too.
 
 ## MCP server for Claude Code
 
-The same image runs the MCP server over stdio:
+Lets Claude list your selected projects, read their activity and add ideas. Run one of these in this folder.
+
+With Rust installed (uses your `gh` login):
 
 ```bash
-docker run -i --rm -e GH_TOKEN -v "$PWD":/data ghcr.io/dereckan/project-of-projects mcp
+cargo build --release -p mcp
+claude mcp add --transport stdio --scope user project-of-projects -e POP_DATA_DIR="$PWD" -- "$PWD/target/release/mcp"
 ```
+
+With the container (Claude Code must be started with `GH_TOKEN` set, e.g. `GH_TOKEN=$(gh auth token) claude`):
+
+```bash
+claude mcp add --transport stdio --scope user project-of-projects -- docker run -i --rm -e GH_TOKEN -v "$PWD":/data ghcr.io/dereckan/project-of-projects mcp
+```
+
+Then ask Claude "list my projects". `claude mcp list` shows whether it connects; `claude mcp remove --scope user project-of-projects` undoes it.
 
 ## Develop
 
