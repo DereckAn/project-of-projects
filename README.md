@@ -51,7 +51,13 @@ With the container (Claude Code must be started with `GH_TOKEN` set, e.g. `GH_TO
 claude mcp add --transport stdio --scope user project-of-projects -- docker run -i --rm -e GH_TOKEN -v "$PWD":/data ghcr.io/dereckan/project-of-projects mcp
 ```
 
-Then ask Claude "list my projects". `claude mcp list` shows whether it connects; `claude mcp remove --scope user project-of-projects` undoes it.
+Then install the skill, which tells Claude when to use the tools and how they fit with `/gh-issue-flow`:
+
+```bash
+mkdir -p ~/.claude/skills && ln -s "$PWD/skills/project-of-projects" ~/.claude/skills/
+```
+
+Ask Claude "how are my projects doing?" to try it. `claude mcp list` shows whether it connects; `claude mcp remove --scope user project-of-projects` undoes it.
 
 ## Develop
 
