@@ -96,9 +96,11 @@ export function ProjectReleases({ repo }: { repo: string }) {
           repo={repo}
           open={creating}
           setOpen={setCreating}
-          onCreated={() => {
-            setCreating(false)
-            setFormKey((k) => k + 1)
+          onPublished={(finished) => {
+            if (finished) {
+              setCreating(false)
+              setFormKey((k) => k + 1)
+            }
             // The server dropped its cache, so this shows the new version everywhere.
             queryClient.invalidateQueries()
           }}

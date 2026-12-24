@@ -328,7 +328,7 @@ pub async fn raw_file(repo: &str, path: &str) -> Result<Vec<u8>, GhError> {
 
 /// Percent-encodes everything but `/` and unreserved characters, so a file name with a
 /// space, `?` or `#` stays part of the path.
-fn encode_path(path: &str) -> String {
+pub(crate) fn encode_path(path: &str) -> String {
     let mut out = String::new();
     for b in path.bytes() {
         match b {
@@ -342,27 +342,30 @@ fn encode_path(path: &str) -> String {
 
 /// Spawns `gh` with `args`, writes `stdin` to it and waits for it to finish.
 pub(crate) async fn run(args: &[&str], stdin: &[u8]) -> Result<std::process::Output, GhError> {
-    let mut child = Command::new("gh")
+    run_program("gh", args, stdin)
+        .await
+        .map_err(|e| match e.kind() {
+            ErrorKind::NotFound => GhError::NotInstalled,
+            _ => GhError::Other(e.to_string()),
+        })
+}
+
+/// [`run`] for any program. A missing program is `ErrorKind::NotFound`.
+pub(crate) async fn run_program(
+    program: &str,
+    args: &[&str],
+    stdin: &[u8],
+) -> std::io::Result<std::process::Output> {
+    let mut child = Command::new(program)
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| match e.kind() {
-            ErrorKind::NotFound => GhError::NotInstalled,
-            _ => GhError::Other(e.to_string()),
-        })?;
-
+        .spawn()?;
     let mut pipe = child.stdin.take().expect("stdin is piped");
-    pipe.write_all(stdin)
-        .await
-        .map_err(|e| GhError::Other(e.to_string()))?;
+    pipe.write_all(stdin).await?;
     drop(pipe);
-
-    child
-        .wait_with_output()
-        .await
-        .map_err(|e| GhError::Other(e.to_string()))
+    child.wait_with_output().await
 }
 
 /// Turns `gh`'s output into `T` or a `GhError`. Split out so it can be tested without `gh`.

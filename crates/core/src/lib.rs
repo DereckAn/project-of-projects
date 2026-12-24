@@ -8,6 +8,7 @@ pub mod gh;
 pub mod ideas;
 pub mod issues;
 pub mod meta;
+pub mod modrinth;
 pub mod notifications;
 pub mod overview;
 pub mod project;

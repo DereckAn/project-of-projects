@@ -26,6 +26,14 @@ Then open http://localhost:4321. Stop it with `docker compose down`.
 
 Compose pulls `ghcr.io/dereckan/project-of-projects:latest`; add `--build` to build from your checkout instead.
 
+## Publish mods to Modrinth
+
+1. Add the mod's slug to the front matter of its `.project-metadata.mdx`: `modrinth: my-mod`.
+2. Create a token with the **Create versions** scope in [Modrinth's settings](https://modrinth.com/settings/pats).
+3. Start the dashboard with it in `MODRINTH_TOKEN`.
+
+The New release form then offers to send the `.jar` to Modrinth too.
+
 ## MCP server for Claude Code
 
 The same image runs the MCP server over stdio:
