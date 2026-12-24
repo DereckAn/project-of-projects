@@ -2,7 +2,7 @@
 
 use std::fmt;
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use toml::value::Datetime;
@@ -45,6 +45,12 @@ impl From<std::io::Error> for StoreError {
     fn from(e: std::io::Error) -> Self {
         Self::Io(e)
     }
+}
+
+/// `$POP_DATA_DIR/projects.toml`, by default in the current directory.
+pub fn path() -> PathBuf {
+    let dir = std::env::var_os("POP_DATA_DIR").unwrap_or_else(|| ".".into());
+    PathBuf::from(dir).join("projects.toml")
 }
 
 /// The selected projects. A missing file means none are selected yet.
