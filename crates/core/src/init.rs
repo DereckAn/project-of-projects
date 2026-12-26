@@ -30,8 +30,9 @@ Set them with `bunx da-proj --secrets`, or delete the workflow if you don't use 
 ";
 
 /// Opens a pull request that adds the metadata files to `repo` (`owner/name`) and returns
-/// its URL. If one is already open, returns that one. Errors are messages for the user.
-pub async fn open_pr(repo: &str, answers: &Metadata) -> Result<String, String> {
+/// its URL. `images` are files to add to `proj-images/`. If a pull request is already open,
+/// returns that one. Errors are messages for the user.
+pub async fn open_pr(repo: &str, answers: &Metadata, images: &[PathBuf]) -> Result<String, String> {
     let repo = gh::parse_repo(repo)?;
     let here = Path::new(".");
     let open = "[.[] | select(.isCrossRepository | not) | .url][0] // empty";
@@ -68,6 +69,12 @@ pub async fn open_pr(repo: &str, answers: &Metadata) -> Result<String, String> {
     // `bun x` is bunx; the container has only `bun`.
     let cli = ["x", CLI, "--init", "--yes", "--from"].map(OsStr::new);
     run("bun", cli.into_iter().chain([answers_file.as_ref()]), &dir).await?;
+
+    let image_dir = dir.join("proj-images");
+    for image in images {
+        let name = image.file_name().unwrap_or_default();
+        std::fs::copy(image, image_dir.join(name)).map_err(io)?;
+    }
 
     // The container has no git identity, and this keeps the user's email out of the commit.
     #[derive(Deserialize)]

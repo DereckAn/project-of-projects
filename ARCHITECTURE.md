@@ -85,7 +85,7 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 
 **Select.** Click Select → server re-checks the metadata → appends to `projects.toml`. Not initialized → refused with the command to run.
 
-**Initialize a new repo.** The card's Initialize button opens a form with projects-cli's questions → `POST /api/projects/{o}/{r}/init`. The server makes a shallow clone in `POP_CLONE_DIR`, runs `da-proj --init --yes --from <json>` there with `bun x`, pushes the branch `da-proj-init` and opens a PR with `gh pr create`; the clone is deleted afterwards. A PR, not a direct push, so nothing lands on `main` unreviewed. The catalog query looks for an open PR from that branch (forks are ignored) and links to it until it merges, so there is no state to keep. The branch is force-pushed, because a failed attempt can leave it behind; with a PR already open nothing is pushed. projects-cli is pinned to a commit on GitHub until 1.2.0 is on npm.
+**Initialize a new repo.** The card's Initialize button opens a form with projects-cli's questions → `POST /api/projects/{o}/{r}/init`. The server makes a shallow clone in `POP_CLONE_DIR`, runs `da-proj --init --yes --from <json>` there with `bun x`, adds the images dropped in the form to `proj-images/` (the cover as `cover.<ext>`), pushes the branch `da-proj-init` and opens a PR with `gh pr create`; the clone is deleted afterwards. A PR, not a direct push, so nothing lands on `main` unreviewed. The catalog query looks for an open PR from that branch (forks are ignored) and links to it until it merges, so there is no state to keep. The branch is force-pushed, because a failed attempt can leave it behind; with a PR already open nothing is pushed. projects-cli is pinned to a commit on GitHub until 1.2.0 is on npm.
 
 **Releases and packages.** `GET /api/projects/{o}/{r}/releases` → releases through REST, because GraphQL refuses about 1000 files in one query. Packages can only be listed per owner and per type, so `releases.rs` lists the owner's container, npm, Maven, NuGet and RubyGems packages (cached) and keeps those linked to the repo. Without the `read:packages` scope the releases still load, and the response says how to add it. The project page's Releases tab lists the versions with download links, and each package with its install command (Maven links to GitHub instead). Catalog cards and rows show the latest version, its downloads and the package types.
 
@@ -151,7 +151,7 @@ pinned = true           # optional, shows first
 | `POST /api/refresh` | Clears the GitHub cache (the Refresh button); responses built from GitHub data carry `x-synced-at` (Unix seconds of the oldest data used) |
 | `GET /api/projects` | Selected projects with summary stats |
 | `POST /api/projects` `{repo}` | Select (400 if not initialized) |
-| `POST /api/projects/{owner}/{repo}/init` (metadata fields as JSON) | Opens the pull request that initializes the repo; returns its `url` (400 if already initialized) |
+| `POST /api/projects/{owner}/{repo}/init` (multipart: `answers` with the metadata as JSON, `cover`, `gallery` files; 50 MB together) | Opens the pull request that initializes the repo; returns its `url` (400 if already initialized) |
 | `DELETE /api/projects/{owner}/{repo}` | Unselect |
 | `PATCH /api/projects/{owner}/{repo}` `{pinned}` | Pin or unpin a selected project (pinned ones list first) |
 | `GET /api/projects/{owner}/{repo}` | Commits, issues, PRs, releases, metadata, images |
