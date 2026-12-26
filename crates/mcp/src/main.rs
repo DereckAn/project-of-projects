@@ -56,14 +56,18 @@ impl Pop {
     /// ideas and pull requests (with review and CI state), and the latest releases.
     #[tool(annotations(title = "Project activity", read_only_hint = true))]
     async fn project_activity(&self, Parameters(args): Parameters<RepoArgs>) -> Answer {
-        answer(&activity::activity(repo(&args.repo)?).await.map_err(text)?)
+        answer(
+            &activity::activity(gh::parse_repo(&args.repo)?)
+                .await
+                .map_err(text)?,
+        )
     }
 
     /// Open ideas, newest first. An idea is a GitHub issue labeled `idea`.
     #[tool(annotations(title = "List ideas", read_only_hint = true))]
     async fn list_ideas(&self, Parameters(args): Parameters<ListIdeasArgs>) -> Answer {
         let repos = match args.repo {
-            Some(r) => vec![repo(&r)?.to_string()],
+            Some(r) => vec![gh::parse_repo(&r)?.to_string()],
             None => selected()?.into_iter().map(|p| p.repo).collect(),
         };
         answer(&ideas::list(&repos).await.map_err(text)?)
@@ -82,7 +86,7 @@ impl Pop {
         if title.is_empty() {
             return Err("title is required".into());
         }
-        let created = ideas::create(repo(&args.repo)?, title, args.body.trim());
+        let created = ideas::create(gh::parse_repo(&args.repo)?, title, args.body.trim());
         answer(&created.await.map_err(text)?)
     }
 
@@ -90,7 +94,7 @@ impl Pop {
     /// before it can be selected in the dashboard. If not, says why and how to fix it.
     #[tool(annotations(title = "Check a repo is initialized", read_only_hint = true))]
     async fn check_initialized(&self, Parameters(args): Parameters<RepoArgs>) -> Answer {
-        let repo = repo(&args.repo)?;
+        let repo = gh::parse_repo(&args.repo)?;
         answer(&match gh::metadata(repo).await.map_err(text)? {
             Ok(_) => json!({ "initialized": true }),
             Err(e) => json!({ "initialized": false, "reason": e.to_string() }),
@@ -115,24 +119,6 @@ fn selected() -> Result<Vec<store::Project>, String> {
         ));
     }
     Ok(projects)
-}
-
-/// `name` if it is exactly `owner/name`. Strict, because it ends up in API paths and in
-/// `gh --repo`, which also takes `host/owner/name`.
-fn repo(name: &str) -> Result<&str, String> {
-    let part = |s: &str| {
-        !s.is_empty()
-            && !s.starts_with(['-', '.'])
-            && s.chars()
-                .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
-    };
-    match name.split_once('/') {
-        // A repo may start with a dot (`.github`), but not be `.` or `..`.
-        Some((owner, repo)) if part(owner) && part(repo.strip_prefix('.').unwrap_or(repo)) => {
-            Ok(name)
-        }
-        _ => Err(format!("`{name}` is not owner/name")),
-    }
 }
 
 fn answer(value: &impl Serialize) -> Answer {
@@ -164,26 +150,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn repo_names() {
-        for ok in ["me/app", "me-1/my_app.js", "me/.github"] {
-            assert!(repo(ok).is_ok(), "{ok}");
-        }
-        for bad in [
-            "app",
-            "me/",
-            "/app",
-            "evil.com/me/app",
-            "me/..",
-            "me/.",
-            "--help/x",
-            "me/a b",
-            "me/a?x=1",
-        ] {
-            assert!(repo(bad).is_err(), "{bad}");
-        }
-    }
 
     #[test]
     fn slims_nested_values() {

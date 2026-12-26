@@ -10,7 +10,7 @@ export function CopyButton({
   children,
 }: {
   text: string
-  /** For screen readers, e.g. "Copy init command". */
+  /** For screen readers, e.g. "Copy install command". */
   label: string
   children?: React.ReactNode
 }) {

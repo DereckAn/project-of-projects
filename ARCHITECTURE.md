@@ -85,9 +85,7 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 
 **Select.** Click Select → server re-checks the metadata → appends to `projects.toml`. Not initialized → refused with the command to run.
 
-**Initialize a new repo.**
-- M1 (manual): the card shows `gh repo clone owner/repo && cd repo && bunx da-proj --init`, ready to copy.
-- M4 (automated): projects-cli gets a non-interactive mode (`--init --yes --from <json>`). The server clones into a cache dir, runs it with values typed in a dashboard form, pushes a branch and opens a PR with `gh pr create`. The repo becomes selectable once the PR merges. A PR, not a direct push, so nothing lands on `main` unreviewed.
+**Initialize a new repo.** The card's Initialize button opens a form with projects-cli's questions → `POST /api/projects/{o}/{r}/init`. The server makes a shallow clone in `POP_CLONE_DIR`, runs `da-proj --init --yes --from <json>` there with `bun x`, pushes the branch `da-proj-init` and opens a PR with `gh pr create`; the clone is deleted afterwards. A PR, not a direct push, so nothing lands on `main` unreviewed. The catalog query looks for an open PR from that branch (forks are ignored) and links to it until it merges, so there is no state to keep. The branch is force-pushed, because a failed attempt can leave it behind; with a PR already open nothing is pushed. projects-cli is pinned to a commit on GitHub until 1.2.0 is on npm.
 
 **Releases and packages.** `GET /api/projects/{o}/{r}/releases` → releases through REST, because GraphQL refuses about 1000 files in one query. Packages can only be listed per owner and per type, so `releases.rs` lists the owner's container, npm, Maven, NuGet and RubyGems packages (cached) and keeps those linked to the repo. Without the `read:packages` scope the releases still load, and the response says how to add it. The project page's Releases tab lists the versions with download links, and each package with its install command (Maven links to GitHub instead). Catalog cards and rows show the latest version, its downloads and the package types.
 
@@ -148,11 +146,12 @@ pinned = true           # optional, shows first
 
 | Route | Returns |
 |---|---|
-| `GET /api/repos` | All my repos + `initialized` flag, cover path, metadata `status`, open/closed issue counts, default-branch CI state, latest release (tag, date, downloads) and package types (null when packages can't be read) |
+| `GET /api/repos` | All my repos + `initialized` flag, `initPr` (the open pull request that initializes it), cover path, metadata `status`, open/closed issue counts, default-branch CI state, latest release (tag, date, downloads) and package types (null when packages can't be read) |
 | `GET /api/overview` | Open issues, ideas, open PRs and commits in the last 7 days, in total and per selected project; projects with failing default-branch CI; the 15 latest commits, issues and PRs across them |
 | `POST /api/refresh` | Clears the GitHub cache (the Refresh button); responses built from GitHub data carry `x-synced-at` (Unix seconds of the oldest data used) |
 | `GET /api/projects` | Selected projects with summary stats |
 | `POST /api/projects` `{repo}` | Select (400 if not initialized) |
+| `POST /api/projects/{owner}/{repo}/init` (metadata fields as JSON) | Opens the pull request that initializes the repo; returns its `url` (400 if already initialized) |
 | `DELETE /api/projects/{owner}/{repo}` | Unselect |
 | `PATCH /api/projects/{owner}/{repo}` `{pinned}` | Pin or unpin a selected project (pinned ones list first) |
 | `GET /api/projects/{owner}/{repo}` | Commits, issues, PRs, releases, metadata, images |
@@ -198,12 +197,12 @@ Served over stdio by `crates/mcp`, from the same `projects.toml` and `gh` login 
 | `POP_PORT` | `4321` | Local server port |
 | `POP_HOST` | `127.0.0.1` | Address the server listens on (`0.0.0.0` in the container; compose still publishes it on the host's localhost only) |
 | `POP_CACHE_TTL` | `60` | Seconds to cache GitHub responses |
-| `POP_CLONE_DIR` | `~/.cache/project-of-projects/clones` | Where M4 clones repos to run projects-cli |
+| `POP_CLONE_DIR` | `~/.cache/project-of-projects/clones` | Where repos are cloned for a moment to run projects-cli |
 | `POP_DATA_DIR` | current directory | Folder holding `projects.toml` (the repo checkout, mounted at `/data` in the container) |
 | `MODRINTH_TOKEN` | unset | Modrinth token with the `VERSION_CREATE` scope; only for publishing mod versions there |
 | `GH_TOKEN` | unset | Used by `gh` inside the container; set from the host with `gh auth token` |
 
-Requires `gh auth status` with the `repo`, `read:org` and `project` scopes, plus `read:packages` to see packages (`gh auth refresh -s read:packages`).
+Requires `gh auth status` with the `repo`, `read:org` and `project` scopes, plus `read:packages` to see packages (`gh auth refresh -s read:packages`) and, when `gh` uses HTTPS (always in the container), `workflow` to initialize repos (`gh auth refresh -s workflow`). Initializing also needs `bun`.
 
 ## Deployment and operations
 
@@ -257,6 +256,7 @@ Suggested order: M0 → M1 → M2 → M3 → M7 → M6 → M5 → M4 → M8. M7 
 
 | Date | Decision | Why | Issue |
 |---|---|---|---|
+| 2026-12-25 | Initialize clones, pushes and opens a PR per request; the open PR on GitHub is the only record of it | Nothing to sync or clean up, and the link disappears by itself when the PR merges or closes | #25 |
 | 2026-12-24 | A mod's Modrinth project is a `modrinth` field in `.project-metadata.mdx`, not in `projects.toml` | It belongs to the mod and travels with its repo; projects-cli's schema allows extra fields | #33 |
 | 2026-12-24 | Modrinth is called through `curl`, not an HTTP crate | Same pattern as `gh`; one multipart upload and four reads don't justify a TLS stack in the build | #33 |
 | 2026-12-23 | Issue status comes from the Status field of the repo's GitHub Project board: Todo, In Progress, Done. An open issue that isn't on the board counts as Todo, a closed one as Done | All 10 open boards already use these three values and match the issues' open / closed state, and `/gh-issue-flow` keeps them up to date. Labels would be a second copy to keep in sync, and nothing uses status labels today. Reading 10 boards takes one query (20 of 5,000 points per hour); changing a status takes one mutation | #76 |

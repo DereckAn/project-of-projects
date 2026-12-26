@@ -36,3 +36,10 @@ export function fileSize(bytes: number): string {
     maximumFractionDigits: bytes < 10 ? 1 : 0,
   }).format(bytes)
 }
+
+/** The values of a comma-separated input, without blanks. */
+export const splitList = (text: string) =>
+  text
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)

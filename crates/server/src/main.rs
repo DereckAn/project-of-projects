@@ -15,13 +15,16 @@ use pop_core::calendar::{self, Entry};
 use pop_core::events::{self, Event};
 use pop_core::gh::{self, GhError};
 use pop_core::ideas::{self, Idea};
+use pop_core::init;
 use pop_core::issues::{self, IssueDetail, NewIssue, RepoIssue};
+use pop_core::meta::{MetaError, Metadata};
 use pop_core::modrinth;
 use pop_core::notifications::{self, Notification};
 use pop_core::overview::{self, Overview};
 use pop_core::project::{self, ProjectOverview};
 use pop_core::releases::{self, NewRelease, Published};
 use pop_core::store::{self, StoreError};
+use pop_core::tempdir::TempDir;
 use pop_core::timeline;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -70,6 +73,10 @@ async fn main() {
         .route(
             "/api/projects/{owner}/{repo}/commits/{sha}",
             get(commit_diff),
+        )
+        .route(
+            "/api/projects/{owner}/{repo}/init",
+            axum::routing::post(init_repo),
         )
         .route("/api/img/{owner}/{repo}/{*path}", get(image))
         .route("/api/ideas", get(list_ideas))
@@ -262,6 +269,29 @@ async fn select_project(
     })
 }
 
+/// Opens the pull request that initializes a repo with these answers.
+async fn init_repo(
+    Path((owner, repo)): Path<(String, String)>,
+    Json(answers): Json<Metadata>,
+) -> Result<Json<Value>, ApiError> {
+    let repo = format!("{owner}/{repo}");
+    let bad = |msg: String| ApiError(StatusCode::BAD_REQUEST, msg);
+    gh::parse_repo(&repo).map_err(bad)?;
+    if answers.title.trim().is_empty() || answers.category.trim().is_empty() {
+        return Err(bad("title and category are required".into()));
+    }
+    match gh::metadata(&repo).await? {
+        Ok(_) => return Err(bad(format!("{repo} is already initialized"))),
+        Err(MetaError::Missing) => {}
+        // da-proj would refuse too; this says what to fix.
+        Err(e) => return Err(bad(format!("{e}. Fix that file in the repo instead"))),
+    }
+    let url = init::open_pr(&repo, &answers)
+        .await
+        .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))?;
+    Ok(Json(json!({ "url": url })))
+}
+
 #[derive(Deserialize)]
 struct UpdateBody {
     pinned: bool,
@@ -334,29 +364,6 @@ async fn project_releases(
     Ok(Json(releases::published(&format!("{owner}/{repo}")).await?))
 }
 
-/// A new private folder for one release's files, deleted when dropped.
-struct UploadDir(PathBuf);
-
-impl UploadDir {
-    fn new() -> std::io::Result<Self> {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
-        let path = std::env::temp_dir().join(format!("pop-release-{}-{nanos}", std::process::id()));
-        let mut dir = std::fs::DirBuilder::new();
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut dir, 0o700);
-        dir.create(&path)?;
-        Ok(Self(path))
-    }
-}
-
-impl Drop for UploadDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 /// What the repo's metadata calls its Modrinth project, if it has one.
 async fn modrinth_project(repo: &str) -> Result<Option<String>, ApiError> {
     let meta = gh::metadata(repo).await?;
@@ -385,7 +392,7 @@ async fn create_release(
     mut form: Multipart,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let bad = |msg: String| ApiError(StatusCode::BAD_REQUEST, msg);
-    let dir = UploadDir::new()?;
+    let dir = TempDir::new(&std::env::temp_dir())?;
     let mut new = NewRelease::default();
     let mut files = Vec::new();
     let mut to_modrinth: Option<modrinth::Options> = None;
@@ -407,7 +414,7 @@ async fn create_release(
                 let given = field.file_name().unwrap_or_default().to_string();
                 let name = releases::asset_name(&given)
                     .ok_or_else(|| bad(format!("`{given}` is not a usable file name")))?;
-                let path = dir.0.join(&name);
+                let path = dir.path().join(&name);
                 if files.contains(&path) {
                     return Err(bad(format!("two files would be named `{name}`")));
                 }
@@ -436,7 +443,7 @@ async fn create_release(
                 bad("the project's .project-metadata.mdx has no `modrinth` field".into())
             })?;
             let file = releases::asset_name(&options.file)
-                .map(|name| dir.0.join(name))
+                .map(|name| dir.path().join(name))
                 .filter(|path| files.contains(path))
                 .ok_or_else(|| bad(format!("`{}` was not uploaded", options.file)))?;
             let target = modrinth::check(&project, &options).await.map_err(bad)?;
