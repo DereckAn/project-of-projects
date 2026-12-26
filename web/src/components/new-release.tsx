@@ -10,7 +10,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { getJson } from '@/api'
 import { repoName } from '@/lib/project'
-import { cn, fileSize } from '@/lib/utils'
+import { cn, fileSize, splitList } from '@/lib/utils'
 
 // Matches modrinth::Target in crates/core.
 type ModrinthTarget = {
@@ -20,12 +20,6 @@ type ModrinthTarget = {
   loaders: string[]
   hasToken: boolean
 }
-
-const list = (text: string) =>
-  text
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
 
 /** The files Modrinth takes, the mod itself first and its sources and docs last. */
 function modFiles(files: File[]): File[] {
@@ -94,8 +88,8 @@ export function NewReleaseDialog({
     if (useModrinth) {
       const options = {
         file: chosenFile?.name,
-        gameVersions: list(gameVersionsText),
-        loaders: list(loadersText.toLowerCase()),
+        gameVersions: splitList(gameVersionsText),
+        loaders: splitList(loadersText.toLowerCase()),
       }
       form.set('modrinth', JSON.stringify(options))
       form.set('modrinthOnly', String(onGitHub))

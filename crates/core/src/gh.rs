@@ -16,7 +16,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
 use crate::activity::raw::Nodes;
-use crate::{meta, releases};
+use crate::{init, meta, releases};
 
 #[derive(Debug)]
 pub enum GhError {
@@ -326,6 +326,24 @@ pub async fn raw_file(repo: &str, path: &str) -> Result<Vec<u8>, GhError> {
     Ok(out.stdout)
 }
 
+/// `name` if it is exactly `owner/name`. Strict, because it ends up in API paths and in
+/// `gh --repo`, which also takes `host/owner/name`.
+pub fn parse_repo(name: &str) -> Result<&str, String> {
+    let part = |s: &str| {
+        !s.is_empty()
+            && !s.starts_with(['-', '.'])
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+    };
+    match name.split_once('/') {
+        // A repo may start with a dot (`.github`), but not be `.` or `..`.
+        Some((owner, repo)) if part(owner) && part(repo.strip_prefix('.').unwrap_or(repo)) => {
+            Ok(name)
+        }
+        _ => Err(format!("`{name}` is not owner/name")),
+    }
+}
+
 /// Percent-encodes everything but `/` and unreserved characters, so a file name with a
 /// space, `?` or `#` stays part of the path.
 pub(crate) fn encode_path(path: &str) -> String {
@@ -412,7 +430,7 @@ fn parse_response<T: DeserializeOwned>(
 }
 
 const REPOS: &str = r#"
-query($cursor: String) {
+query($cursor: String, $initBranch: String!) {
   viewer {
     repositories(first: 100, after: $cursor, ownerAffiliations: OWNER, orderBy: {field: NAME, direction: ASC}) {
       nodes {
@@ -425,6 +443,7 @@ query($cursor: String) {
         closedIssues: issues(states: CLOSED) { totalCount }
         latestRelease { tagName publishedAt url releaseAssets(first: 100) { nodes { downloadCount } } }
         defaultBranchRef { target { ... on Commit { statusCheckRollup { state } } } }
+        initPrs: pullRequests(headRefName: $initBranch, states: OPEN, first: 5) { nodes { url isCrossRepository } }
       }
       pageInfo { hasNextPage endCursor }
     }
@@ -443,6 +462,8 @@ pub struct Repo {
     pub is_private: bool,
     /// Has a `.project-metadata.mdx` on the default branch that passes [`meta::parse`].
     pub initialized: bool,
+    /// The open pull request that initializes it, from [`init::open_pr`].
+    pub init_pr: Option<String>,
     /// `images.cover` from the metadata, e.g. `/proj-images/cover.webp`.
     pub cover: Option<String>,
     /// `status` from the metadata (active, archived, in-progress).
@@ -497,6 +518,14 @@ pub async fn repos() -> Result<Vec<Repo>, GhError> {
         closed_issues: Count,
         latest_release: Option<RawRelease>,
         default_branch_ref: Option<BranchRef>,
+        init_prs: Nodes<InitPr>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct InitPr {
+        url: String,
+        /// Comes from a fork, so anyone could have opened it.
+        is_cross_repository: bool,
     }
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -544,7 +573,11 @@ pub async fn repos() -> Result<Vec<Repo>, GhError> {
     let mut repos = Vec::new();
     let mut cursor: Option<String> = None;
     loop {
-        let data: Data = graphql(REPOS, json!({ "cursor": cursor })).await?;
+        let data: Data = graphql(
+            REPOS,
+            json!({ "cursor": cursor, "initBranch": init::BRANCH }),
+        )
+        .await?;
         let page = data.viewer.repositories;
         repos.extend(page.nodes.into_iter().map(|n| {
             let meta = meta::parse(n.metadata.and_then(|b| b.text).as_deref()).ok();
@@ -554,6 +587,12 @@ pub async fn repos() -> Result<Vec<Repo>, GhError> {
                 updated_at: n.updated_at,
                 is_private: n.is_private,
                 initialized: meta.is_some(),
+                init_pr: n
+                    .init_prs
+                    .nodes
+                    .into_iter()
+                    .find(|p| !p.is_cross_repository)
+                    .map(|p| p.url),
                 status: meta.as_ref().map(|m| m.status),
                 cover: meta.and_then(|m| m.images.cover),
                 open_issues: n.open_issues.total_count,
@@ -656,6 +695,26 @@ pub async fn metadata(repo: &str) -> Result<Result<meta::Metadata, meta::MetaErr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repo_names() {
+        for ok in ["me/app", "me-1/my_app.js", "me/.github"] {
+            assert!(parse_repo(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "app",
+            "me/",
+            "/app",
+            "evil.com/me/app",
+            "me/..",
+            "me/.",
+            "--help/x",
+            "me/a b",
+            "me/a?x=1",
+        ] {
+            assert!(parse_repo(bad).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn encodes_file_names() {

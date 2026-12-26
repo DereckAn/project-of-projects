@@ -18,7 +18,7 @@ import {
 import { useState } from 'react'
 
 import { AppShell, Notice, PageHeader, ProjectChip, RefreshButton, StatCard } from '@/components/app-shell'
-import { CopyButton } from '@/components/copy-button'
+import { InitRepo } from '@/components/init-repo'
 import { Badge, badgeVariants } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
@@ -36,6 +36,8 @@ type Repo = {
   updatedAt: string
   isPrivate: boolean
   initialized: boolean
+  /** The open pull request that initializes it. */
+  initPr: string | null
   cover: string | null
   status: 'active' | 'archived' | 'in-progress' | null
   openIssues: number
@@ -476,7 +478,7 @@ function RepoRow({ repo, selected, pinned }: { repo: Repo; selected: boolean; pi
             {toggle.isPending ? '…' : selected ? 'Unselect' : 'Select'}
           </Button>
         ) : (
-          <CopyInit repo={repo.nameWithOwner} />
+          <InitRepo repo={repo.nameWithOwner} pr={repo.initPr} />
         )}
       </div>
       {toggle.isError && (
@@ -553,22 +555,10 @@ function RepoCard({ repo, selected, pinned }: { repo: Repo; selected: boolean; p
               {toggle.isPending ? '…' : selected ? 'Unselect' : 'Select'}
             </Button>
           ) : (
-            <CopyInit repo={repo.nameWithOwner} />
+            <InitRepo repo={repo.nameWithOwner} pr={repo.initPr} />
           )}
         </CardFooter>
       </Card>
     </li>
-  )
-}
-
-/** Copies `gh repo clone … && bunx da-proj --init` for a repo that isn't initialized. */
-function CopyInit({ repo }: { repo: string }) {
-  return (
-    <CopyButton
-      text={`gh repo clone ${repo} && cd ${repoName(repo)} && bunx da-proj --init`}
-      label="Copy init command"
-    >
-      Copy init
-    </CopyButton>
   )
 }
