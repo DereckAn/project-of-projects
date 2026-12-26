@@ -43,3 +43,9 @@ export const splitList = (text: string) =>
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean)
+
+/** Adds files to a list. One chosen again replaces the earlier one with its name. */
+export const mergeFiles = (old: File[], added: File[]) => [
+  ...old.filter((f) => !added.some((a) => a.name === f.name)),
+  ...added,
+]

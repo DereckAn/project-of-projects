@@ -1,14 +1,15 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { FolderPlus, GitPullRequest } from 'lucide-react'
+import { FolderPlus, GitPullRequest, X } from 'lucide-react'
 import { useState } from 'react'
 
 import { Notice } from '@/components/app-shell'
+import { DropZone } from '@/components/drop-zone'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { repoName } from '@/lib/project'
-import { cn, splitList } from '@/lib/utils'
+import { cn, fileSize, mergeFiles, splitList } from '@/lib/utils'
 
 type Option = { name: string; label: string; placeholder?: string; type?: string }
 
@@ -16,8 +17,6 @@ type Option = { name: string; label: string; placeholder?: string; type?: string
 const OPTIONS: Option[] = [
   { name: 'demo', label: 'Demo URL', placeholder: 'https://…', type: 'url' },
   { name: 'age', label: 'Age', placeholder: '+2 months' },
-  { name: 'cover', label: 'Cover image', placeholder: '/proj-images/cover.png' },
-  { name: 'gallery', label: 'Gallery images', placeholder: '/proj-images/one.png, /proj-images/two.png' },
   { name: 'videos', label: 'YouTube videos', placeholder: 'https://…, https://…' },
 ]
 const FEATURED: Option[] = [
@@ -55,6 +54,8 @@ export function InitRepo({ repo, pr }: { repo: string; pr: string | null }) {
 function InitDialog({ repo, open, setOpen }: { repo: string; open: boolean; setOpen: (open: boolean) => void }) {
   const queryClient = useQueryClient()
   const [type, setType] = useState('small')
+  const [cover, setCover] = useState<File[]>([])
+  const [gallery, setGallery] = useState<File[]>([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -71,7 +72,6 @@ function InitDialog({ repo, open, setOpen }: { repo: string; open: boolean; setO
       technologies: list('technologies'),
       demo: text('demo'),
       age: text('age'),
-      images: { cover: text('cover'), gallery: list('gallery') },
       videos: list('videos'),
       ...(type === 'featured' && {
         industry: text('industry'),
@@ -79,14 +79,19 @@ function InitDialog({ repo, open, setOpen }: { repo: string; open: boolean; setO
         details: list('details'),
       }),
     }
+    const size = [...cover, ...gallery].reduce((sum, f) => sum + f.size, 0)
+    if (size > MAX_IMAGES) {
+      setError(`The images are ${fileSize(size)} together. The limit is ${fileSize(MAX_IMAGES)}.`)
+      return
+    }
+    const body = new FormData()
+    body.set('answers', JSON.stringify(answers))
+    for (const f of cover) body.append('cover', f)
+    for (const f of gallery) body.append('gallery', f)
     setSaving(true)
     setError(null)
     try {
-      const res = await fetch(`/api/projects/${repo}/init`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(answers),
-      })
+      const res = await fetch(`/api/projects/${repo}/init`, { method: 'POST', body })
       if (!res.ok) throw new Error(await res.text())
       const { url } = await res.json()
       // Straight into the list: GitHub can take a moment to report a new pull request.
@@ -117,7 +122,13 @@ function InitDialog({ repo, open, setOpen }: { repo: string; open: boolean; setO
         <p className="text-sm text-muted-foreground">
           Opens a pull request that adds the project metadata. You can select the repo once it's merged.
         </p>
-        <form onSubmit={submit} className="flex min-w-0 flex-col gap-4">
+        <form
+          onSubmit={submit}
+          // A file dropped beside the areas would make the browser open it and lose the form.
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => e.preventDefault()}
+          className="flex min-w-0 flex-col gap-4"
+        >
           {field({ name: 'title', label: 'Title' }, { defaultValue: repoName(repo), required: true, autoFocus: true })}
           {field({ name: 'category', label: 'Category', placeholder: 'Web Development' }, { required: true })}
           <div className="grid grid-cols-2 gap-3">
@@ -144,7 +155,11 @@ function InitDialog({ repo, open, setOpen }: { repo: string; open: boolean; setO
           {type === 'featured' && FEATURED.map((o) => field(o))}
           <details>
             <summary className="cursor-pointer text-sm text-muted-foreground">Optional details</summary>
-            <div className="mt-3 flex flex-col gap-4">{OPTIONS.map((o) => field(o))}</div>
+            <div className="mt-3 flex flex-col gap-4">
+              <ImageField label="Cover image" files={cover} setFiles={setCover} />
+              <ImageField label="Gallery images" files={gallery} setFiles={setGallery} multiple />
+              {OPTIONS.map((o) => field(o))}
+            </div>
           </details>
           <p className="text-xs text-muted-foreground">Separate several values with commas.</p>
           {error && (
@@ -158,5 +173,81 @@ function InitDialog({ repo, open, setOpen }: { repo: string; open: boolean; setO
         </form>
       </DialogContent>
     </Dialog>
+  )
+}
+
+// Match MAX_IMAGES in crates/server and activity::image_mime in crates/core.
+const MAX_IMAGES = 50_000_000
+const IMAGE = /\.(png|jpe?g|webp|gif|avif|svg)$/i
+
+/** A drop area for images with their thumbnails. Without `multiple`, a new one replaces the old. */
+function ImageField({
+  label,
+  files,
+  setFiles,
+  multiple,
+}: {
+  label: string
+  files: File[]
+  setFiles: (files: File[]) => void
+  multiple?: boolean
+}) {
+  const [refused, setRefused] = useState<string[]>([])
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <span className="text-sm font-medium">{label}</span>
+      <DropZone
+        multiple={multiple}
+        accept=".png,.jpg,.jpeg,.webp,.gif,.avif,.svg"
+        onFiles={(added) => {
+          const images = added.filter((f) => IMAGE.test(f.name))
+          setRefused(added.filter((f) => !images.includes(f)).map((f) => f.name))
+          if (images.length) setFiles(multiple ? mergeFiles(files, images) : images.slice(0, 1))
+        }}
+      >
+        {multiple ? 'Drop images here or click to choose' : 'Drop an image here or click to choose'}
+      </DropZone>
+      {refused.length > 0 && (
+        <p role="alert" className="text-xs break-all text-destructive">
+          Not added: {refused.join(', ')}. Use PNG, JPG, WebP, GIF, AVIF or SVG.
+        </p>
+      )}
+      {files.length > 0 && (
+        <ul className="flex flex-wrap gap-2 pt-1">
+          {files.map((f) => (
+            // The key changes with the content, so a replaced image gets a new thumbnail.
+            <Thumbnail
+              key={`${f.name} ${f.size} ${f.lastModified}`}
+              file={f}
+              onRemove={() => setFiles(files.filter((o) => o !== f))}
+            />
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+function Thumbnail({ file, onRemove }: { file: File; onRemove: () => void }) {
+  const [url] = useState(() => URL.createObjectURL(file))
+  return (
+    <li className="relative" title={file.name}>
+      <img
+        src={url}
+        alt={file.name}
+        onLoad={() => URL.revokeObjectURL(url)}
+        className="size-16 rounded-md bg-muted object-cover ring-1 ring-foreground/10"
+      />
+      <Button
+        type="button"
+        size="icon-xs"
+        variant="secondary"
+        aria-label={`Remove ${file.name}`}
+        onClick={onRemove}
+        className="absolute -top-1.5 -right-1.5 rounded-full"
+      >
+        <X />
+      </Button>
+    </li>
   )
 }

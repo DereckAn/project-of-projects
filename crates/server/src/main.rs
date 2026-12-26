@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use axum::extract::multipart::{Multipart, MultipartError};
+use axum::extract::multipart::{Field, Multipart, MultipartError};
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -76,7 +76,7 @@ async fn main() {
         )
         .route(
             "/api/projects/{owner}/{repo}/init",
-            axum::routing::post(init_repo),
+            axum::routing::post(init_repo).layer(DefaultBodyLimit::max(MAX_IMAGES)),
         )
         .route("/api/img/{owner}/{repo}/{*path}", get(image))
         .route("/api/ideas", get(list_ideas))
@@ -269,14 +269,56 @@ async fn select_project(
     })
 }
 
-/// Opens the pull request that initializes a repo with these answers.
+/// The most that the images of one init may weigh together.
+const MAX_IMAGES: usize = 50_000_000;
+
+/// Opens the pull request that initializes a repo. The form has the metadata as JSON in
+/// `answers`, and optional `cover` and `gallery` image files.
 async fn init_repo(
     Path((owner, repo)): Path<(String, String)>,
-    Json(answers): Json<Metadata>,
+    mut form: Multipart,
 ) -> Result<Json<Value>, ApiError> {
     let repo = format!("{owner}/{repo}");
     let bad = |msg: String| ApiError(StatusCode::BAD_REQUEST, msg);
     gh::parse_repo(&repo).map_err(bad)?;
+
+    let dir = TempDir::new(&std::env::temp_dir())?;
+    let mut answers: Option<Metadata> = None;
+    let mut images = Vec::new();
+    let mut cover = None;
+    let mut gallery = Vec::new();
+    while let Some(mut field) = form.next_field().await? {
+        let part = field.name().unwrap_or_default().to_string();
+        if part == "answers" {
+            let parsed = serde_json::from_str(&field.text().await?);
+            answers = Some(parsed.map_err(|e| bad(format!("answers: {e}")))?);
+        } else if part == "cover" || part == "gallery" {
+            let mut name = upload_name(&field)?;
+            if activity::image_mime(&name).is_none() {
+                return Err(bad(format!(
+                    "`{name}` is not an image the dashboard can show"
+                )));
+            }
+            if part == "cover" {
+                let ext = name.rsplit('.').next().unwrap_or_default();
+                name = format!("cover.{}", ext.to_ascii_lowercase());
+            }
+            images.push(save_upload(&mut field, &dir, &name).await?);
+            let path = format!("/proj-images/{name}");
+            if part == "cover" {
+                cover = Some(path);
+            } else {
+                gallery.push(path);
+            }
+        }
+    }
+    let mut answers = answers.ok_or_else(|| bad("answers is required".into()))?;
+    if cover.is_some() {
+        answers.images.cover = cover;
+    }
+    if !gallery.is_empty() {
+        answers.images.gallery = Some(gallery);
+    }
     if answers.title.trim().is_empty() || answers.category.trim().is_empty() {
         return Err(bad("title and category are required".into()));
     }
@@ -286,7 +328,7 @@ async fn init_repo(
         // da-proj would refuse too; this says what to fix.
         Err(e) => return Err(bad(format!("{e}. Fix that file in the repo instead"))),
     }
-    let url = init::open_pr(&repo, &answers)
+    let url = init::open_pr(&repo, &answers, &images)
         .await
         .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))?;
     Ok(Json(json!({ "url": url })))
@@ -364,6 +406,34 @@ async fn project_releases(
     Ok(Json(releases::published(&format!("{owner}/{repo}")).await?))
 }
 
+/// A safe version of the uploaded file's name.
+fn upload_name(field: &Field<'_>) -> Result<String, ApiError> {
+    let given = field.file_name().unwrap_or_default();
+    releases::asset_name(given).ok_or_else(|| {
+        let msg = format!("`{given}` is not a usable file name");
+        ApiError(StatusCode::BAD_REQUEST, msg)
+    })
+}
+
+/// Streams an uploaded file to `dir/name`; refuses a name that is already taken there.
+async fn save_upload(
+    field: &mut Field<'_>,
+    dir: &TempDir,
+    name: &str,
+) -> Result<PathBuf, ApiError> {
+    let path = dir.path().join(name);
+    if path.exists() {
+        let msg = format!("two files would be named `{name}`");
+        return Err(ApiError(StatusCode::BAD_REQUEST, msg));
+    }
+    let mut file = tokio::fs::File::create_new(&path).await?;
+    while let Some(chunk) = field.chunk().await? {
+        file.write_all(&chunk).await?;
+    }
+    file.flush().await?;
+    Ok(path)
+}
+
 /// What the repo's metadata calls its Modrinth project, if it has one.
 async fn modrinth_project(repo: &str) -> Result<Option<String>, ApiError> {
     let meta = gh::metadata(repo).await?;
@@ -411,19 +481,8 @@ async fn create_release(
                 to_modrinth = Some(options);
             }
             "files" => {
-                let given = field.file_name().unwrap_or_default().to_string();
-                let name = releases::asset_name(&given)
-                    .ok_or_else(|| bad(format!("`{given}` is not a usable file name")))?;
-                let path = dir.path().join(&name);
-                if files.contains(&path) {
-                    return Err(bad(format!("two files would be named `{name}`")));
-                }
-                let mut file = tokio::fs::File::create_new(&path).await?;
-                while let Some(chunk) = field.chunk().await? {
-                    file.write_all(&chunk).await?;
-                }
-                file.flush().await?;
-                files.push(path);
+                let name = upload_name(&field)?;
+                files.push(save_upload(&mut field, &dir, &name).await?);
             }
             _ => {}
         }

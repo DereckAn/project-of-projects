@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
-import { Upload, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { useState } from 'react'
 
 import { Notice } from '@/components/app-shell'
+import { DropZone } from '@/components/drop-zone'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -10,7 +11,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { getJson } from '@/api'
 import { repoName } from '@/lib/project'
-import { cn, fileSize, splitList } from '@/lib/utils'
+import { fileSize, mergeFiles, splitList } from '@/lib/utils'
 
 // Matches modrinth::Target in crates/core.
 type ModrinthTarget = {
@@ -48,7 +49,6 @@ export function NewReleaseDialog({
   const [draft, setDraft] = useState(false)
   const [prerelease, setPrerelease] = useState(false)
   const [files, setFiles] = useState<File[]>([])
-  const [dragging, setDragging] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [useModrinth, setUseModrinth] = useState(false)
@@ -70,10 +70,7 @@ export function NewReleaseDialog({
   const loadersText = loaders ?? target?.loaders.join(', ') ?? ''
 
   // A file chosen again replaces the earlier one with its name.
-  const addFiles = (list: FileList) => {
-    const added = [...list]
-    setFiles((old) => [...old.filter((f) => !added.some((a) => a.name === f.name)), ...added])
-  }
+  const addFiles = (added: File[]) => setFiles((old) => mergeFiles(old, added))
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -162,35 +159,9 @@ export function NewReleaseDialog({
           </div>
           <div className="flex flex-col gap-1.5">
             <span className="text-sm font-medium">Files</span>
-            <label
-              onDragOver={(e) => {
-                e.preventDefault()
-                setDragging(true)
-              }}
-              onDragLeave={() => setDragging(false)}
-              onDrop={(e) => {
-                e.preventDefault()
-                setDragging(false)
-                addFiles(e.dataTransfer.files)
-              }}
-              className={cn(
-                'flex cursor-pointer flex-col items-center gap-1 rounded-lg border border-dashed p-5 text-center text-sm text-muted-foreground hover:bg-muted/40 has-focus-visible:ring-3 has-focus-visible:ring-ring/50',
-                dragging && 'border-primary bg-muted/60 text-foreground',
-              )}
-            >
-              <Upload className="size-5" />
+            <DropZone multiple onFiles={addFiles}>
               Drop files here or click to choose
-              <input
-                type="file"
-                multiple
-                className="sr-only"
-                onChange={(e) => {
-                  if (e.target.files) addFiles(e.target.files)
-                  // So choosing a removed file again still fires a change.
-                  e.target.value = ''
-                }}
-              />
-            </label>
+            </DropZone>
             {files.length > 0 && (
               <ul className="divide-y rounded-lg ring-1 ring-foreground/10">
                 {files.map((f) => (
