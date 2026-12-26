@@ -17,7 +17,7 @@ pub const BRANCH: &str = "da-proj-init";
 
 /// A fixed commit, so a change there can't alter what gets pushed to a repo unnoticed.
 // ponytail: from GitHub until da-proj 1.2.0 is on npm, then `da-proj@1.2.0`.
-const CLI: &str = "github:DereckAn/projects-cli#27a9ff86aa3650a2c5e3106170805049da8e925b";
+const CLI: &str = "github:DereckAn/projects-cli#45027c965aa2d7e5bfbdd562128e52194a701bbd";
 
 const PR_BODY: &str = "\
 Adds the project metadata with [da-proj](https://github.com/DereckAn/projects-cli). \
