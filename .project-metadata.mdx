@@ -20,23 +20,35 @@ lastUpdated: '2026-12-26'
 
 ## Description
 
-[Add your project description here]
+A dashboard that runs on your own computer and brings all your GitHub projects together. It lists every repo you own, lets you pick the ones worth following, and shows what is happening in each: commits, issues, pull requests, releases and images. Ideas become GitHub issues, and Claude can read the same data and add ideas through an MCP server.
+
+There is no database and no extra account. Everything comes from GitHub through the `gh` login already on the machine, and the list of selected projects is one small text file.
 
 ## Key Features
 
-- Feature 1
-- Feature 2
-- Feature 3
+- Overview of all selected projects, with failing CI, open work and recent activity
+- One place for issues, ideas and GitHub notifications across projects
+- Board with drag and drop, calendar and timeline, built from GitHub boards, milestones and releases
+- Project pages with README, activity, commit diffs, images and a progress timeline
+- Publish releases with files, and send Minecraft mods to Modrinth
+- Set up a new repo from a form, which opens a pull request for review
+- MCP server and skill, so Claude can answer questions about the projects and save ideas
+- Runs natively or as a container
 
 ## Challenges
 
-[Describe the technical challenges you faced]
+- **GitHub limits:** GraphQL refuses to return about 1000 release files in one query, so releases are read through REST instead.
+- **Private images:** the browser cannot load images from private repos, so the server fetches them with the GitHub login.
+- **Publishing to two places:** GitHub and Modrinth can fail separately. Everything is checked first, and the Modrinth step can be retried alone.
+- **Logins in a container:** the login stored on the computer cannot be shared with a container, so it gets a token when it starts.
 
 ## Outcomes
 
-[What did you learn and achieve?]
+- One Rust library does all the GitHub work for both the web server and the MCP server.
+- Status, dates and ideas live on GitHub, so there is no second copy to keep in sync.
+- Changes to a repo setup go through a pull request, so nothing reaches the main branch without review.
 
 ## Future Improvements
 
-- [ ] Improvement 1
-- [ ] Improvement 2
+- [ ] Include repos from organizations
+- [ ] Offer it as a desktop app
