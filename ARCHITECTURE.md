@@ -65,7 +65,7 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 
 ### Key flows
 
-**Dashboard (`/`).** `GET /api/overview` → a strip of numbers, commits per week for the last 26 weeks, a "needs attention" list (failing default-branch CI, then projects with open PRs) and recent activity. `GET /api/board` adds what's in progress, for the progress graph. One project filter applies to everything on the page. The charts are Baby UI's Line Chart with Chart Brush and Ring Chart, installed as source in `web/src/components/charts/`; their variables are in `web/src/baby-ui.css`. New cards use `DashboardCard`.
+**Dashboard (`/`).** `GET /api/overview` → a strip of numbers, commits per week for the last 26 weeks, a "needs attention" list (failing default-branch CI, then projects with open PRs) and recent activity. `GET /api/board` adds what's in progress, for the progress graph. One project filter applies to everything on the page. The charts are Baby UI's Line Chart with Chart Brush and Ring Chart, reduced to what the page uses, in `web/src/components/charts/`. New cards use `DashboardCard`.
 
 **Inbox (`/inbox`).** `GET /api/notifications?all` → All / Unread / Mentions tabs grouped by day, with a detail pane. The sidebar's unread badge uses the same query. Marking as read updates GitHub first, then the page.
 
@@ -261,7 +261,7 @@ Suggested order: M0 → M1 → M2 → M3 → M7 → M6 → M5 → M4 → M8 → 
 | Date | Decision | Why | Issue |
 |---|---|---|---|
 | 2026-12-27 | Every page follows the [reference dashboard](https://nextjs-project-management-dashboard-kivo.shadcnadmin.com/) closely, down to sizes, spacing and colors, measured from its dark theme. Still our own code on shadcn/ui, none from the template | The owner wants that look, and small differences add up | #119 |
-| 2026-12-27 | Charts come from Baby UI (Apache-2.0), installed as source with `bunx shadcn add https://baby-ui.pages.dev/r/<name>.json` | The owner picked them; tooltips, keyboard use and animation are included. Costs seven small runtime packages (d3, Base UI, class helpers) | #127 |
+| 2026-12-27 | Charts come from Baby UI (Apache-2.0), cut down by hand to the two in use instead of installed whole | The owner picked their look. The full install was 37 files, 5,800 lines and seven packages; the version here is about 950 lines and `d3-shape`. Updates from Baby UI have to be copied by hand | #127 |
 | 2026-12-27 | Phosphor icons instead of lucide | The reference uses them, and every icon has a filled version for the active page | #121 |
 | 2026-12-27 | The dashboard stays always dark, with no light theme or theme switch in Settings | Confirmed by the owner; one theme to maintain | #121 |
 | 2026-12-27 | The dashboard will go online: visitors read-only and public projects only, the owner signs in with GitHub. Supersedes "Run locally only" of 2026-12-14; the host is open until #136 | The owner wants to open it from anywhere and show it to others | #135 |
