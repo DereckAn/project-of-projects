@@ -10,6 +10,9 @@ use crate::ideas;
 /// How many activity entries to return, and to ask each repo for.
 const RECENT: usize = 15;
 
+/// How many weeks of commits to count.
+const WEEKS: usize = 26;
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Overview {
@@ -18,7 +21,9 @@ pub struct Overview {
     pub projects: Vec<ProjectNumbers>,
     /// `owner/name` of the projects whose default branch has failing checks.
     pub failing_ci: Vec<String>,
-    /// Across all the projects, newest first.
+    /// First day of each week in `commits_by_week`, as `YYYY-MM-DD`; the last one ends today.
+    pub weeks: Vec<String>,
+    /// The latest entries of each project, together, newest first.
     pub activity: Vec<Event>,
 }
 
@@ -27,9 +32,10 @@ pub struct Overview {
 pub struct Numbers {
     /// All open issues, ideas included.
     pub open_issues: u32,
+    pub closed_issues: u32,
     pub open_ideas: u32,
     pub open_pull_requests: u32,
-    /// Commits on the default branch in the last 7 days.
+    /// Commits on the default branch in the last 7 days, today included.
     pub commits_this_week: u32,
 }
 
@@ -42,6 +48,8 @@ pub struct ProjectNumbers {
     pub ci: Option<String>,
     #[serde(flatten)]
     pub numbers: Numbers,
+    /// Commits on the default branch in each of [`Overview::weeks`].
+    pub commits_by_week: Vec<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -77,13 +85,18 @@ pub struct Event {
 
 /// The overview of `repos` (`owner/name`), from one GraphQL query.
 pub async fn overview(repos: &[String]) -> Result<Overview, GhError> {
+    let starts = week_starts(chrono::Local::now());
+    let weeks: String = (0..WEEKS)
+        .map(|i| format!("w{i}: history(since: $s{i}, until: $u{i}) {{ totalCount }} "))
+        .collect();
     let fields = format!(
         "issues(states: OPEN) {{ totalCount }} \
+         closed: issues(states: CLOSED) {{ totalCount }} \
          ideas: issues(labels: [\"{}\"], states: OPEN) {{ totalCount }} \
          pullRequests(states: OPEN) {{ totalCount }} \
          defaultBranchRef {{ target {{ ... on Commit {{ \
            statusCheckRollup {{ state }} \
-           week: history(since: $since) {{ totalCount }} \
+           {weeks} \
            history(first: {RECENT}) {{ nodes {{ \
              oid messageHeadline committedDate url parents {{ totalCount }} \
              author {{ name avatarUrl user {{ login avatarUrl }} }} }} }} }} }} }} \
@@ -93,32 +106,51 @@ pub async fn overview(repos: &[String]) -> Result<Overview, GhError> {
            {{ nodes {{ number title url createdAt closedAt mergedAt author {{ login avatarUrl }} }} }}",
         ideas::LABEL
     );
-    // Midnight, so the query (the cache key) stays the same all day.
-    let since = (chrono::Local::now() - chrono::TimeDelta::days(7))
-        .format("%Y-%m-%dT00:00:00%:z")
-        .to_string();
-    let vars = Map::from_iter([("since".to_string(), Value::from(since))]);
-    let raw: Vec<Repository> = gh::per_repo(repos, "$since: GitTimestamp!", &fields, vars).await?;
-    Ok(build(repos, raw))
+    let mut params = Vec::new();
+    let mut vars = Map::new();
+    for (i, start) in starts.iter().enumerate() {
+        params.push(format!("$s{i}: GitTimestamp!, $u{i}: GitTimestamp!"));
+        // Whole days, so the query (the cache key) stays the same all day.
+        let since = start.format("%Y-%m-%dT00:00:00%:z").to_string();
+        let end = *start + chrono::TimeDelta::days(6);
+        vars.insert(format!("s{i}"), since.into());
+        let until = end.format("%Y-%m-%dT23:59:59%:z").to_string();
+        vars.insert(format!("u{i}"), until.into());
+    }
+    let raw: Vec<Repository> = gh::per_repo(repos, &params.join(", "), &fields, vars).await?;
+    let weeks = starts.iter().map(|d| d.format("%Y-%m-%d").to_string());
+    Ok(build(repos, raw, weeks.collect()))
 }
 
-fn build(repos: &[String], raw: Vec<Repository>) -> Overview {
+/// The first day of the last [`WEEKS`] weeks, oldest first. The last week ends today.
+fn week_starts<Tz: chrono::TimeZone>(now: chrono::DateTime<Tz>) -> Vec<chrono::DateTime<Tz>> {
+    (0..WEEKS as i64)
+        .rev()
+        .map(|weeks_ago| now.clone() - chrono::TimeDelta::days(7 * weeks_ago + 6))
+        .collect()
+}
+
+fn build(repos: &[String], raw: Vec<Repository>, weeks: Vec<String>) -> Overview {
     let mut out = Overview {
         totals: Numbers::default(),
         projects: Vec::new(),
         failing_ci: Vec::new(),
+        weeks,
         activity: Vec::new(),
     };
     for (repo, r) in repos.iter().zip(raw) {
         // An empty repo has no default branch.
         let target = r.default_branch_ref.map(|b| b.target).unwrap_or_default();
+        let commits_by_week = target.commits_by_week();
         let numbers = Numbers {
             open_issues: r.issues.total_count,
+            closed_issues: r.closed.total_count,
             open_ideas: r.ideas.total_count,
             open_pull_requests: r.pull_requests.total_count,
-            commits_this_week: target.week.map_or(0, |w| w.total_count),
+            commits_this_week: commits_by_week.last().copied().unwrap_or(0),
         };
         out.totals.open_issues += numbers.open_issues;
+        out.totals.closed_issues += numbers.closed_issues;
         out.totals.open_ideas += numbers.open_ideas;
         out.totals.open_pull_requests += numbers.open_pull_requests;
         out.totals.commits_this_week += numbers.commits_this_week;
@@ -131,10 +163,12 @@ fn build(repos: &[String], raw: Vec<Repository>) -> Overview {
             repo: repo.clone(),
             ci,
             numbers,
+            commits_by_week,
         });
 
         let commits = target.history.map(|h| h.nodes).unwrap_or_default();
-        out.activity.extend(
+        let mut activity: Vec<Event> = Vec::new();
+        activity.extend(
             commits
                 .into_iter()
                 // A merge commit repeats its PR's "merged" entry.
@@ -143,13 +177,18 @@ fn build(repos: &[String], raw: Vec<Repository>) -> Overview {
         );
         let items = r.recent_issues.nodes.into_iter().map(|i| (i, false));
         let prs = r.recent_prs.nodes.into_iter().map(|p| (p, true));
-        out.activity
-            .extend(items.chain(prs).map(|(i, is_pr)| i.into_event(repo, is_pr)));
+        activity.extend(items.chain(prs).map(|(i, is_pr)| i.into_event(repo, is_pr)));
+        newest_first(&mut activity);
+        activity.truncate(RECENT);
+        out.activity.append(&mut activity);
     }
-    // GitHub's timestamps are all UTC in one format, so they sort as text.
-    out.activity.sort_by(|a, b| b.at.cmp(&a.at));
-    out.activity.truncate(RECENT);
+    newest_first(&mut out.activity);
     out
+}
+
+fn newest_first(events: &mut [Event]) {
+    // GitHub's timestamps are all UTC in one format, so they sort as text.
+    events.sort_by(|a, b| b.at.cmp(&a.at));
 }
 
 // The query's response shape.
@@ -158,6 +197,7 @@ fn build(repos: &[String], raw: Vec<Repository>) -> Overview {
 #[serde(rename_all = "camelCase")]
 struct Repository {
     issues: Count,
+    closed: Count,
     ideas: Count,
     pull_requests: Count,
     default_branch_ref: Option<BranchRef>,
@@ -186,8 +226,17 @@ struct BranchRef {
 #[serde(rename_all = "camelCase")]
 struct Target {
     status_check_rollup: Option<Rollup>,
-    week: Option<Count>,
     history: Option<Nodes<Commit>>,
+    /// `w0`, `w1`…, the commits of each week.
+    #[serde(flatten)]
+    weeks: Map<String, Value>,
+}
+
+impl Target {
+    fn commits_by_week(&self) -> Vec<u32> {
+        let count = |i| self.weeks.get(&format!("w{i}"))?["totalCount"].as_u64();
+        (0..WEEKS).map(|i| count(i).unwrap_or(0) as u32).collect()
+    }
 }
 
 #[derive(Deserialize)]
@@ -283,11 +332,11 @@ mod tests {
     #[test]
     fn totals_failing_ci_and_activity_order() {
         let app = json!({
-            "issues": { "totalCount": 5 }, "ideas": { "totalCount": 2 },
+            "issues": { "totalCount": 5 }, "closed": { "totalCount": 3 }, "ideas": { "totalCount": 2 },
             "pullRequests": { "totalCount": 1 },
             "defaultBranchRef": { "target": {
                 "statusCheckRollup": { "state": "FAILURE" },
-                "week": { "totalCount": 4 },
+                "w0": { "totalCount": 9 }, "w25": { "totalCount": 4 },
                 "history": { "nodes": [
                     { "oid": "m", "messageHeadline": "Merge pull request #2", "url": "u",
                       "committedDate": "2026-12-20T10:00:00Z", "parents": { "totalCount": 2 }, "author": null },
@@ -309,21 +358,25 @@ mod tests {
             ] }
         });
         let empty = json!({
-            "issues": { "totalCount": 1 }, "ideas": { "totalCount": 0 },
+            "issues": { "totalCount": 1 }, "closed": { "totalCount": 0 }, "ideas": { "totalCount": 0 },
             "pullRequests": { "totalCount": 0 }, "defaultBranchRef": null,
             "recentIssues": { "nodes": [] }, "recentPrs": { "nodes": [] }
         });
         let raw = serde_json::from_value(json!([app, empty])).unwrap();
-        let o = build(&["me/app".into(), "me/empty".into()], raw);
+        let o = build(&["me/app".into(), "me/empty".into()], raw, Vec::new());
 
         let totals = Numbers {
             open_issues: 6,
+            closed_issues: 3,
             open_ideas: 2,
             open_pull_requests: 1,
             commits_this_week: 4,
         };
         assert_eq!(o.totals, totals);
         assert_eq!(o.failing_ci, ["me/app"]);
+        let weeks = &o.projects[0].commits_by_week;
+        assert_eq!((weeks.len(), weeks[0], weeks[25]), (WEEKS, 9, 4));
+        assert_eq!(o.projects[1].commits_by_week, [0; WEEKS]);
         assert_eq!(o.projects[1].repo, "me/empty");
         assert_eq!(o.projects[1].ci, None);
         let kinds: Vec<_> = o.activity.iter().map(|e| e.kind).collect();
@@ -337,5 +390,16 @@ mod tests {
             ]
         );
         assert_eq!(o.activity[2].author.as_deref(), Some("Git Name"));
+    }
+
+    #[test]
+    fn weeks_end_today_without_gaps() {
+        let now = chrono::DateTime::parse_from_rfc3339("2026-12-27T15:00:00-07:00").unwrap();
+        let days: Vec<_> = week_starts(now)
+            .iter()
+            .map(|d| d.format("%m-%d").to_string())
+            .collect();
+        assert_eq!(days.len(), WEEKS);
+        assert_eq!(days[WEEKS - 3..], ["12-07", "12-14", "12-21"]);
     }
 }

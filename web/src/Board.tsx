@@ -29,7 +29,7 @@ const KEY = ['board']
 export default function BoardPage() {
   const queryClient = useQueryClient()
   const board = useQuery({ queryKey: KEY, queryFn: () => getJson<Board>('/api/board') })
-  const [repo, setRepo] = useState('')
+  const [repo, setRepo] = useState(() => new URLSearchParams(window.location.search).get('project') ?? '')
   const [dragged, setDragged] = useState<Card | null>(null)
   const [saving, setSaving] = useState<ReadonlySet<string>>(new Set())
   const [error, setError] = useState<string | null>(null)
