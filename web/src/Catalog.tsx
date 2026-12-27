@@ -5,7 +5,6 @@ import {
   CheckCircleIcon,
   CircleDashedIcon,
   DownloadSimpleIcon,
-  FolderIcon,
   ListIcon,
   LockIcon,
   MagnifyingGlassIcon,
@@ -17,7 +16,7 @@ import {
 } from '@phosphor-icons/react'
 import { useState } from 'react'
 
-import { AppShell, Notice, PageHeader, ProjectChip, RefreshButton, StatCard } from '@/components/app-shell'
+import { AppShell, Notice, PageHeader, ProjectChip, RefreshButton } from '@/components/app-shell'
 import { InitRepo } from '@/components/init-repo'
 import { Badge, badgeVariants } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -136,26 +135,14 @@ export default function Catalog() {
         description={
           loading
             ? 'Loading your repos…'
-            : `${counts.selected} selected · ${all.length} repos on GitHub`
+            : [
+                `${all.length} repos`,
+                `${counts.selected} selected`,
+                `${all.length - counts.uninitialized} initialized`,
+                `${all.filter((r) => r.isPrivate).length} private`,
+              ].join(' · ')
         }
       />
-
-      <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard icon={FolderIcon} label="Repos" value={loading ? '–' : all.length} hint="you own" />
-        <StatCard icon={StarIcon} label="Selected" value={loading ? '–' : counts.selected} hint="in the dashboard" />
-        <StatCard
-          icon={CheckCircleIcon}
-          label="Initialized"
-          value={loading ? '–' : all.length - counts.uninitialized}
-          hint="have metadata"
-        />
-        <StatCard
-          icon={LockIcon}
-          label="Private"
-          value={loading ? '–' : all.filter((r) => r.isPrivate).length}
-          hint="need the image proxy"
-        />
-      </div>
 
       <div className="rounded-2xl bg-panel p-1 ring-1 ring-border">
         <div className="flex flex-wrap items-center gap-2 p-2">
