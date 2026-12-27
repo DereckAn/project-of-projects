@@ -13,6 +13,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 
 import { AppShell, Notice, PageHeader, ProjectChip, RefreshButton } from '@/components/app-shell'
 import { PeopleAvatars, PersonAvatar } from '@/components/person-avatar'
+import { Segmented } from '@/components/segmented'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { addDays, dayKey, daysBetween, dueDate, dueKey, isoWeek, keyToDate, monday } from '@/lib/calendar'
@@ -150,20 +151,7 @@ export default function TimelinePage() {
               <CrosshairIcon />
               Today
             </Button>
-            <div role="group" aria-label="Zoom" className="flex rounded-[14px] bg-muted p-0.5">
-              {(Object.keys(ZOOMS) as Zoom[]).map((z) => (
-                <Button
-                  key={z}
-                  size="sm"
-                  variant="ghost"
-                  className={cn('rounded-[10px] px-[9px] capitalize', z === zoom && 'bg-card text-foreground hover:bg-card')}
-                  aria-pressed={z === zoom}
-                  onClick={() => setZoom(z)}
-                >
-                  {z}
-                </Button>
-              ))}
-            </div>
+            <Segmented label="Zoom" options={Object.keys(ZOOMS) as Zoom[]} value={zoom} onChange={setZoom} />
           </div>
         }
       />
