@@ -4,6 +4,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
 
 use crate::activity::{Issue, Label, Person, raw};
+use crate::board::{self, Status};
 use crate::gh::{self, GhError};
 
 const SEARCH: &str = r#"
@@ -121,6 +122,7 @@ fn search_query(repos: &[String], filter: Filter) -> String {
 const DETAIL: &str = r#"
 query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
   repository(owner: $owner, name: $name) {
+    ...boards
     issue(number: $number) {
       number
       title
@@ -136,7 +138,10 @@ query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
       bodyHTML
       milestone { title url dueOn }
       parent { ...link }
-      subIssues(first: 100) { nodes { ...link } }
+      ...onBoards
+      subIssues(first: 100) {
+        nodes { ...link ...onBoards assignees(first: 5) { nodes { login avatarUrl } } }
+      }
       timelineItems(first: 100, after: $cursor, itemTypes: [
         ISSUE_COMMENT, CLOSED_EVENT, REOPENED_EVENT, LABELED_EVENT, UNLABELED_EVENT,
         ASSIGNED_EVENT, UNASSIGNED_EVENT, MILESTONED_EVENT, DEMILESTONED_EVENT,
@@ -200,6 +205,7 @@ fragment link on Issue { number title url state repository { nameWithOwner } }"#
 pub struct IssueDetail {
     #[serde(flatten)]
     pub issue: Issue,
+    pub status: Status,
     /// OPEN or CLOSED.
     pub state: String,
     /// COMPLETED, NOT_PLANNED, DUPLICATE, REOPENED, or None.
@@ -209,7 +215,7 @@ pub struct IssueDetail {
     pub body_html: String,
     pub milestone: Option<Milestone>,
     pub parent: Option<IssueLink>,
-    pub sub_issues: Vec<IssueLink>,
+    pub sub_issues: Vec<SubIssue>,
     /// Comments and events, oldest first.
     pub timeline: Vec<TimelineItem>,
 }
@@ -232,6 +238,14 @@ pub struct IssueLink {
     pub url: String,
     /// OPEN or CLOSED.
     pub state: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SubIssue {
+    #[serde(flatten)]
+    pub link: IssueLink,
+    pub status: Status,
+    pub assignees: Vec<Person>,
 }
 
 /// The issue or pull request that mentioned this issue.
@@ -354,7 +368,9 @@ struct RawDetail {
     milestone: Option<Milestone>,
     parent: Option<IssueLink>,
     #[serde(rename = "subIssues")]
-    sub_issues: raw::Nodes<IssueLink>,
+    sub_issues: raw::Nodes<RawSubIssue>,
+    #[serde(rename = "projectItems")]
+    items: raw::Nodes<board::Item>,
     #[serde(rename = "timelineItems")]
     timeline: Timeline,
 }
@@ -366,9 +382,25 @@ pub(crate) struct Timeline {
     pub page_info: PageInfo,
 }
 
-impl From<RawDetail> for IssueDetail {
-    fn from(r: RawDetail) -> Self {
+#[derive(Deserialize)]
+struct RawSubIssue {
+    #[serde(flatten)]
+    link: IssueLink,
+    #[serde(rename = "projectItems")]
+    items: raw::Nodes<board::Item>,
+    assignees: raw::Nodes<Person>,
+}
+
+impl RawDetail {
+    /// `board` is the id of the repo's board, also for sub-issues that are in another repo.
+    fn into_detail(self, board: Option<&str>) -> IssueDetail {
+        let r = self;
+        let status = |state: &str, items: &[board::Item]| match state {
+            "CLOSED" => Status::Done,
+            _ => board::open_status(board, items),
+        };
         IssueDetail {
+            status: status(&r.state, &r.items.nodes),
             issue: r.issue.into(),
             state: r.state,
             state_reason: r.state_reason,
@@ -376,7 +408,13 @@ impl From<RawDetail> for IssueDetail {
             body_html: r.body_html,
             milestone: r.milestone,
             parent: r.parent,
-            sub_issues: r.sub_issues.nodes,
+            sub_issues: (r.sub_issues.nodes.into_iter())
+                .map(|s| SubIssue {
+                    status: status(&s.link.state, &s.items.nodes),
+                    link: s.link,
+                    assignees: s.assignees.nodes,
+                })
+                .collect(),
             timeline: r.timeline.nodes,
         }
     }
@@ -389,25 +427,37 @@ pub async fn detail(repo: &str, number: u32) -> Result<IssueDetail, GhError> {
         repository: Repo,
     }
     #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
     struct Repo {
+        projects_v2: raw::Nodes<board::Project>,
         issue: RawDetail,
     }
 
     let (owner, name) = repo
         .split_once('/')
         .ok_or_else(|| GhError::Other(format!("`{repo}` is not owner/name")))?;
+    let query = format!(
+        "{DETAIL}{FRAGMENTS}
+        fragment boards on Repository {{ {} }}
+        fragment onBoards on Issue {{
+          projectItems(first: 5, includeArchived: false) {{ nodes {{ {} }} }}
+        }}",
+        board::BOARDS,
+        board::ITEMS
+    );
     let page = async |cursor: Option<String>| {
         let vars = json!({ "owner": owner, "name": name, "number": number, "cursor": cursor });
-        let data: Data = gh::graphql(&format!("{DETAIL}{FRAGMENTS}"), vars).await?;
-        Ok::<_, GhError>(data.repository.issue)
+        let data: Data = gh::graphql(&query, vars).await?;
+        Ok::<_, GhError>(data.repository)
     };
-    let mut raw = page(None).await?;
+    let repository = page(None).await?;
+    let mut raw = repository.issue;
     while raw.timeline.page_info.has_next_page {
-        let next = page(raw.timeline.page_info.end_cursor.take()).await?;
+        let next = page(raw.timeline.page_info.end_cursor.take()).await?.issue;
         raw.timeline.nodes.extend(next.timeline.nodes);
         raw.timeline.page_info = next.timeline.page_info;
     }
-    Ok(raw.into())
+    Ok(raw.into_detail(board::board_id(&repository.projects_v2.nodes)))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -473,6 +523,12 @@ mod tests {
                     "repository": { "nameWithOwner": "me/app" } })
         };
         let me = json!({ "login": "me", "avatarUrl": "a" });
+        let started = json!({ "nodes": [
+            { "id": "i", "project": { "id": "b" }, "fieldValueByName": { "name": "In Progress" } }
+        ] });
+        let mut sub = link(8);
+        sub["projectItems"] = started;
+        sub["assignees"] = json!({ "nodes": [me] });
         let mut source = link(9);
         source["kind"] = "PullRequest".into();
         let raw: RawDetail = serde_json::from_value(json!({
@@ -480,7 +536,8 @@ mod tests {
             "author": null, "assignees": { "nodes": [] }, "labels": { "nodes": [] },
             "state": "CLOSED", "stateReason": "COMPLETED", "closedAt": "x",
             "bodyHTML": "<p>hi</p>", "milestone": null,
-            "parent": link(1), "subIssues": { "nodes": [link(8)] },
+            "parent": link(1), "subIssues": { "nodes": [sub] },
+            "projectItems": { "nodes": [] },
             "timelineItems": {
                 "nodes": [
                     { "kind": "IssueComment", "createdAt": "1", "actor": me, "bodyHTML": "<b>", "url": "c" },
@@ -492,11 +549,13 @@ mod tests {
             }
         }))
         .unwrap();
-        let v = serde_json::to_value(IssueDetail::from(raw)).unwrap();
+        let v = serde_json::to_value(raw.into_detail(Some("b"))).unwrap();
         assert_eq!(v["number"], 7);
         assert_eq!(v["bodyHtml"], "<p>hi</p>");
         assert_eq!(v["parent"]["number"], 1);
+        assert_eq!(v["status"], "done");
         assert_eq!(v["subIssues"][0]["repo"], "me/app");
+        assert_eq!(v["subIssues"][0]["status"], "in-progress");
         assert_eq!(
             v["timeline"],
             json!([

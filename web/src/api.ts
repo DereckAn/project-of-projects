@@ -54,6 +54,14 @@ export async function send(url: string, method: 'POST' | 'PUT' | 'DELETE' | 'PAT
   if (!res.ok) throw new Error(await res.text())
 }
 
+/** The logged-in GitHub user. */
+export function useMe() {
+  return useQuery({
+    queryKey: ['me'],
+    queryFn: () => getJson<{ login: string; name: string | null; avatarUrl: string }>('/api/me'),
+  })
+}
+
 // Matches notifications::Notification in crates/core.
 export type Notification = {
   id: string

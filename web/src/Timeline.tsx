@@ -4,9 +4,6 @@ import {
   ArrowsOutLineVerticalIcon,
   CaretDownIcon,
   CaretRightIcon,
-  CheckCircleIcon,
-  CircleHalfIcon,
-  CircleIcon,
   CrosshairIcon,
 } from '@phosphor-icons/react'
 import { useLayoutEffect, useRef, useState } from 'react'
@@ -14,6 +11,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { AppShell, Notice, PageHeader, ProjectChip, RefreshButton } from '@/components/app-shell'
 import { PeopleAvatars, PersonAvatar } from '@/components/person-avatar'
 import { Segmented } from '@/components/segmented'
+import { type Status, StatusIcon } from '@/components/status-icon'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { addDays, dayKey, daysBetween, dueDate, dueKey, isoWeek, keyToDate, monday } from '@/lib/calendar'
@@ -46,7 +44,7 @@ type Release = { tag: string; url: string; publishedAt: string }
 type Issue = {
   number: number
   title: string
-  status: 'todo' | 'in-progress' | 'done'
+  status: Status
   createdAt: string
   closedAt: string | null
   dueOn: string | null
@@ -480,19 +478,6 @@ function Markers({ project: p, axis }: { project: Project; axis: Axis }) {
   })
 }
 
-const STATUS = {
-  todo: { label: 'Todo', icon: CircleIcon, className: 'text-muted-foreground' },
-  'in-progress': { label: 'In progress', icon: CircleHalfIcon, className: 'text-amber-400' },
-  done: { label: 'Done', icon: CheckCircleIcon, className: 'text-emerald-400' },
-}
-
-function StatusIcon({ status, className }: { status: Issue['status']; className: string }) {
-  const { label, icon: Icon, className: color } = STATUS[status]
-  return (
-    <Icon weight={status === 'todo' ? 'bold' : 'fill'} className={cn('shrink-0', color, className)} aria-label={label} />
-  )
-}
-
 function IssueRow({
   repo,
   issue: i,
@@ -523,7 +508,7 @@ function IssueRow({
       className="h-10"
       cell={
         <>
-          <StatusIcon status={i.status} className="ml-7.5 size-3.5" />
+          <StatusIcon status={i.status} className="ml-7.5" />
           <span className="font-mono text-xs text-muted-foreground max-sm:hidden">#{i.number}</span>
           <a
             href={href}

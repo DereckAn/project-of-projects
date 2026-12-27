@@ -29,7 +29,7 @@ import { linkTo } from '@/lib/issue'
 import { repoName } from '@/lib/project'
 import { cn, timeAgo } from '@/lib/utils'
 
-import { getJson, useNotifications, useNow } from './api'
+import { getJson, useMe, useNotifications, useNow } from './api'
 
 type Numbers = {
   openIssues: number
@@ -84,7 +84,7 @@ export default function Dashboard() {
     queryKey: ['board'],
     queryFn: () => getJson<{ cards: { repo: string; status: string }[] }>('/api/board'),
   })
-  const me = useQuery({ queryKey: ['me'], queryFn: () => getJson<{ login: string; name: string | null }>('/api/me') })
+  const me = useMe()
   const unread = useNotifications().data?.filter((n) => n.unread).length
   const hour = new Date(useNow(60_000)).getHours()
   const [repo, setRepo] = useState('')

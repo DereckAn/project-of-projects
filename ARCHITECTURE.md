@@ -82,7 +82,7 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 
 **Timeline (`/timeline`).** `GET /api/timeline` → one bar per selected project with its share of closed issues, on an axis that scrolls sideways, by week, month or quarter. A project expands into its issues. GitHub issues have no start or due date, so a bar runs from the day the issue was opened to the day it closed; an open one ends at its milestone's due date, or today (dashed) without one. Milestones and releases are markers on the project's bar: a milestone sits on the day it closed, else its due date, else today. Statuses are read as on the Board.
 
-**Issue (`/projects/{owner}/{repo}/issues/{n}`).** One issue: body, sub-issues, activity, a properties panel, a comment box, and close / reopen. Bodies are HTML that GitHub already sanitized. Previous / next follow the list the issue was opened from, kept in the tab's `sessionStorage`.
+**Issue (`/projects/{owner}/{repo}/issues/{n}`).** One issue: body, sub-issues with their status and progress, activity, a properties panel, a comment box, and close / reopen. Statuses are read as on the Board, with the issue's own board also for sub-issues in other repos. Bodies are HTML that GitHub already sanitized. Previous / next follow the list the issue was opened from, kept in the tab's `sessionStorage`.
 
 **Pull request (`/projects/{owner}/{repo}/pulls/{n}`).** One pull request, read-only: description, checks, activity with reviews, and a properties panel with the reviewers and the issues it closes. Its Files changed tab loads the diffs when opened, first 100 files. Links to GitHub issues, pull requests and commits go through `linkTo` in `web/src/lib/issue.ts`, which opens the page here when there is one.
 
@@ -163,7 +163,7 @@ pinned = true           # optional, shows first
 | `GET /api/projects/{owner}/{repo}/overview` | README as HTML (rendered by GitHub), milestones with due dates and open / closed issue counts, contributors, topics, languages, stars, license, created and pushed dates, open and closed issue counts |
 | `GET /api/projects/{owner}/{repo}/events` | Latest pushes, issues and PRs opened / closed / merged, reviews, comments and releases, with who did each, newest first |
 | `GET /api/projects/{owner}/{repo}/commits/{sha}` | Commit diff |
-| `GET /api/projects/{owner}/{repo}/issues/{number}` | One issue: body as HTML (rendered by GitHub), labels, assignees, milestone, parent, sub-issues, and its comments and events, oldest first |
+| `GET /api/projects/{owner}/{repo}/issues/{number}` | One issue: body as HTML (rendered by GitHub), status, labels, assignees, milestone, parent, sub-issues with their status and assignees, and its comments and events, oldest first |
 | `GET /api/projects/{owner}/{repo}/pulls/{number}` | One pull request: body as HTML (rendered by GitHub), state, branches, labels, assignees, milestone, reviewers, checks of its last commit (first 100), the issues it closes, and its comments, reviews and events, oldest first |
 | `GET /api/projects/{owner}/{repo}/pulls/{number}/files` | The first 100 files it changes, with their diffs |
 | `GET /api/projects/{owner}/{repo}/labels` | The repo's labels (first 100, by name) |

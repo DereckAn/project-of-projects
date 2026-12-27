@@ -1,37 +1,46 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  ArrowCounterClockwiseIcon,
+  ArrowDownIcon,
   ArrowSquareOutIcon,
-  CaretLeftIcon,
+  ArrowUpIcon,
   CaretRightIcon,
+  CheckIcon,
+  type Icon,
+  LinkIcon,
+  PaperPlaneRightIcon,
 } from '@phosphor-icons/react'
 import { useState } from 'react'
 
-import { AppShell, Notice, RefreshButton } from '@/components/app-shell'
 import { Activity, type TimelineItem } from '@/components/activity'
-import { type Issue, LabelBadge } from '@/components/issue-row'
+import { AppShell, Notice, ProjectChip, RefreshButton } from '@/components/app-shell'
+import { CopyButton } from '@/components/copy-button'
+import { type Issue } from '@/components/issue-row'
 import { type IssueLink, LinkedIssue } from '@/components/linked-issue'
 import { Markdown } from '@/components/markdown'
-import { PersonAvatar } from '@/components/person-avatar'
-import { Property } from '@/components/property'
+import { PeopleAvatars, PersonAvatar } from '@/components/person-avatar'
+import { type Milestone, PlanningRows, PropertiesPanel, PropertyRow } from '@/components/property'
+import { type Status, StatusIcon } from '@/components/status-icon'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Textarea } from '@/components/ui/textarea'
-import { dueDate } from '@/lib/calendar'
-import { closedAs, issueHref, issueNeighbors } from '@/lib/issue'
+import { closedAs, issueHref, listPosition, rememberList } from '@/lib/issue'
 import { repoName } from '@/lib/project'
-import { cn, timeAgo } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 
-import { getJson, send, useNow } from './api'
+import { getJson, send, useMe } from './api'
+
+type SubIssue = IssueLink & { status: Status; assignees: Issue['assignees'] }
 
 // Matches issues::IssueDetail in crates/core.
 type IssueDetail = Issue & {
+  status: Status
   state: 'OPEN' | 'CLOSED'
   stateReason: string | null
   createdAt: string
   bodyHtml: string
-  milestone: { title: string; url: string; dueOn: string | null } | null
+  milestone: Milestone | null
   parent: IssueLink | null
-  subIssues: IssueLink[]
+  subIssues: SubIssue[]
   timeline: TimelineItem[]
 }
 
@@ -41,7 +50,6 @@ export default function IssueDetailPage({ repo, number }: { repo: string; number
     queryKey: ['issue', repo, number],
     queryFn: () => getJson<IssueDetail>(`/api/projects/${repo}/issues/${number}`),
   })
-  const { previous, next } = issueNeighbors(issueHref(repo, number))
 
   return (
     <AppShell
@@ -50,29 +58,15 @@ export default function IssueDetailPage({ repo, number }: { repo: string; number
           <a href="/issues" className="hover:text-foreground">
             Issues
           </a>{' '}
-          /{' '}
-          <a href={`/projects/${repo}?tab=issues`} className="hover:text-foreground">
-            {repoName(repo)}
-          </a>{' '}
           / <span className="font-mono text-foreground">#{number}</span>
         </span>
       }
-      actions={
-        <>
-          {(previous || next) && (
-            <nav aria-label="Issues in this list" className="flex gap-1">
-              <Neighbor href={previous} label="Previous issue" icon={CaretLeftIcon} />
-              <Neighbor href={next} label="Next issue" icon={CaretRightIcon} />
-            </nav>
-          )}
-          <RefreshButton />
-        </>
-      }
+      actions={<RefreshButton />}
     >
       {issue.isPending && (
         <div className="flex flex-col gap-4">
           <Skeleton className="h-9 w-2/3" />
-          <Skeleton className="h-48 rounded-xl" />
+          <Skeleton className="h-48 rounded-2xl" />
         </div>
       )}
       {issue.isError && <Notice tone="error">{issue.error.message}</Notice>}
@@ -81,148 +75,174 @@ export default function IssueDetailPage({ repo, number }: { repo: string; number
   )
 }
 
-function Neighbor({
-  href,
-  label,
-  icon: Icon,
-}: {
-  href: string | undefined
-  label: string
-  icon: React.ComponentType
-}) {
-  const className = buttonVariants({ variant: 'outline', size: 'icon-sm' })
+function Detail({ repo, i }: { repo: string; i: IssueDetail }) {
+  return (
+    // On phones the properties go between the title and the rest.
+    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[auto_1fr]">
+      <header className="min-w-0">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
+            <a
+              href={`/projects/${repo}?tab=issues`}
+              className="flex min-w-0 items-center gap-1.5 hover:text-foreground"
+            >
+              <ProjectChip repo={repo} className="size-5 rounded-[7px] text-[9px]" />
+              <span className="truncate">{repoName(repo)}</span>
+            </a>
+            <CaretRightIcon className="size-3 shrink-0 text-subtle" />
+            <span className="font-mono text-xs font-medium text-foreground">#{i.number}</span>
+          </p>
+          <div className="flex items-center gap-1">
+            <CopyButton text={i.url} label="Copy the link to GitHub" icon={LinkIcon} size="default">
+              Copy link
+            </CopyButton>
+            <a
+              href={i.url}
+              target="_blank"
+              rel="noreferrer"
+              aria-label="Open on GitHub"
+              title="Open on GitHub"
+              className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
+            >
+              <ArrowSquareOutIcon />
+            </a>
+            <ListPosition href={issueHref(repo, i.number)} />
+          </div>
+        </div>
+        <h1 className="text-2xl font-semibold tracking-tight break-words">{i.title}</h1>
+        <div className="mt-3 text-sm text-muted-foreground [&_:is(h1,h2,h3,h4,strong)]:text-foreground">
+          {i.bodyHtml ? <Markdown html={i.bodyHtml} /> : 'No description.'}
+        </div>
+      </header>
+      <div className="lg:row-span-2 lg:h-full">
+        <Properties repo={repo} i={i} />
+      </div>
+      <div className="flex min-w-0 flex-col gap-4">
+        {i.subIssues.length > 0 && <SubIssues list={i.subIssues} />}
+        <Activity items={i.timeline}>
+          <CommentForm repo={repo} number={i.number} />
+        </Activity>
+        <Footer repo={repo} i={i} />
+      </div>
+    </div>
+  )
+}
+
+/** "2 / 37" with previous and next, when the issue was opened from a list. */
+function ListPosition({ href }: { href: string }) {
+  const position = listPosition(href)
+  if (!position) return null
+  return (
+    <nav aria-label="Issues in this list" className="flex items-center gap-1">
+      <span className="mx-1 h-4 w-px bg-border" />
+      <span className="px-1 text-xs text-muted-foreground tabular-nums">
+        {position.place} / {position.total}
+      </span>
+      <Neighbor href={position.previous} label="Previous issue" icon={ArrowUpIcon} />
+      <Neighbor href={position.next} label="Next issue" icon={ArrowDownIcon} />
+    </nav>
+  )
+}
+
+function Neighbor({ href, label, icon: Icon }: { href: string | undefined; label: string; icon: Icon }) {
+  const className = buttonVariants({ variant: 'ghost', size: 'icon-sm' })
   return href ? (
     <a href={href} aria-label={label} title={label} className={className}>
       <Icon />
     </a>
   ) : (
-    <span aria-hidden className={cn(className, 'opacity-40')}>
+    <span aria-hidden className={cn(className, 'pointer-events-none opacity-40')}>
       <Icon />
     </span>
   )
 }
 
-function Detail({ repo, i }: { repo: string; i: IssueDetail }) {
-  const now = useNow(60_000)
-  const done = i.subIssues.filter((s) => s.state === 'CLOSED').length
-
+function Properties({ repo, i }: { repo: string; i: IssueDetail }) {
   return (
-    <>
-      <div className="mb-6">
-        <h1 className="text-2xl font-semibold tracking-tight break-words">
-          {i.title} <span className="font-normal text-muted-foreground">#{i.number}</span>
-        </h1>
-        <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-          <StateBadge state={i.state} reason={i.stateReason} />
-          <span>
-            {i.author ?? 'unknown'} opened {timeAgo(new Date(i.createdAt).getTime(), now)}
+    <PropertiesPanel
+      number={i.number}
+      footer={
+        <>
+          <span className="flex min-w-0 items-center gap-2">
+            <PersonAvatar login={i.author} avatarUrl={i.authorAvatar} className="size-[18px]!" />
+            <span className="truncate">{i.author ?? 'unknown'}</span>
           </span>
-          <a
-            href={i.url}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1 hover:text-foreground"
-          >
-            Open on GitHub <ArrowSquareOutIcon className="size-3.5" />
-          </a>
-        </div>
-      </div>
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_16rem]">
-        <div className="flex min-w-0 flex-col gap-6">
-          <section aria-label="Description" className="rounded-2xl bg-card p-5 ring-1 ring-border">
-            {i.bodyHtml ? (
-              <Markdown html={i.bodyHtml} />
-            ) : (
-              <p className="text-sm text-muted-foreground">No description.</p>
-            )}
-          </section>
-          {i.subIssues.length > 0 && (
-            <section>
-              <h2 className="mb-2 text-sm font-medium">
-                Sub-issues{' '}
-                <span className="text-muted-foreground tabular-nums">
-                  {done} of {i.subIssues.length} done
-                </span>
-              </h2>
-              <ul className="divide-y overflow-hidden rounded-xl bg-card ring-1 ring-border">
-                {i.subIssues.map((s) => (
-                  <li key={s.url} className="px-4 py-2.5 text-sm">
-                    <LinkedIssue link={s} />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-          <Activity items={i.timeline} />
-          <Reply repo={repo} number={i.number} state={i.state} />
-        </div>
-        <aside
-          aria-label="Properties"
-          className="order-first rounded-2xl bg-card p-5 ring-1 ring-border lg:order-none"
-        >
-          <dl className="grid grid-cols-2 gap-4 text-sm lg:grid-cols-1">
-            <Property name="Assignees">
-              {i.assignees.length > 0 && (
-                <ul className="flex flex-col gap-1.5">
-                  {i.assignees.map((a) => (
-                    <li key={a.login} className="flex items-center gap-2">
-                      <PersonAvatar login={a.login} avatarUrl={a.avatarUrl} /> {a.login}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Property>
-            <Property name="Labels">
-              {i.labels.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {i.labels.map((l) => (
-                    <LabelBadge key={l.name} label={l} />
-                  ))}
-                </div>
-              )}
-            </Property>
-            <Property name="Milestone">
-              {i.milestone && (
-                <>
-                  <a href={i.milestone.url} target="_blank" rel="noreferrer" className="hover:underline">
-                    {i.milestone.title}
-                  </a>
-                  {i.milestone.dueOn && (
-                    <span className="block text-xs text-muted-foreground">
-                      due {dueDate(i.milestone.dueOn)}
-                    </span>
-                  )}
-                </>
-              )}
-            </Property>
-            <Property name="Parent">{i.parent && <LinkedIssue link={i.parent} />}</Property>
-          </dl>
-        </aside>
-      </div>
-    </>
-  )
-}
-
-function StateBadge({ state, reason }: { state: 'OPEN' | 'CLOSED'; reason: string | null }) {
-  return (
-    <span
-      className={cn(
-        'rounded-full px-2.5 py-0.5 text-xs font-medium',
-        state === 'OPEN' ? 'bg-emerald-400/15 text-emerald-300' : 'bg-violet-500/15 text-violet-300',
-      )}
+          <time dateTime={i.createdAt} title={new Date(i.createdAt).toLocaleString()} className="shrink-0">
+            Created {new Date(i.createdAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}
+          </time>
+        </>
+      }
     >
-      {state === 'OPEN' ? 'Open' : `Closed${closedAs(reason)}`}
-    </span>
+      <PropertyRow name="Status">
+        <StatusIcon status={i.status} label />
+        {i.state === 'CLOSED' && closedAs(i.stateReason) && (
+          <span className="text-muted-foreground">closed{closedAs(i.stateReason)}</span>
+        )}
+      </PropertyRow>
+      <PropertyRow name="Project">
+        <a href={`/projects/${repo}`} className="flex min-w-0 items-center gap-1.5 hover:underline">
+          <ProjectChip repo={repo} className="size-4 rounded-[5px] text-[6.5px]" />
+          <span className="truncate">{repoName(repo)}</span>
+        </a>
+      </PropertyRow>
+      <PlanningRows of={i} />
+      <PropertyRow name="Parent">{i.parent && <LinkedIssue link={i.parent} />}</PropertyRow>
+    </PropertiesPanel>
   )
 }
 
-/** Comment box plus Close / Reopen. */
-function Reply({ repo, number, state }: { repo: string; number: number; state: 'OPEN' | 'CLOSED' }) {
+function SubIssues({ list }: { list: SubIssue[] }) {
+  const done = list.filter((s) => s.state === 'CLOSED').length
+  return (
+    <section aria-label="Sub-issues" className="rounded-2xl border bg-card p-5">
+      <header className="mb-3 flex h-7 items-center justify-between gap-3">
+        <h2 className="text-[14px] leading-[22px] font-semibold">
+          Sub-issues{' '}
+          <span className="ml-1 text-xs font-normal text-muted-foreground tabular-nums">
+            {done}/{list.length}
+          </span>
+        </h2>
+        <div
+          role="progressbar"
+          aria-label="Sub-issues done"
+          aria-valuenow={done}
+          aria-valuemax={list.length}
+          className="h-1.5 w-32 overflow-hidden rounded-full bg-input"
+        >
+          <div className="h-full rounded-full bg-brand" style={{ width: `${(done / list.length) * 100}%` }} />
+        </div>
+      </header>
+      <ul className="-mx-2">
+        {list.map((s) => (
+          <li key={s.url}>
+            <a
+              href={issueHref(s.repo, s.number)}
+              onClick={() => rememberList(list.map((l) => issueHref(l.repo, l.number)))}
+              className="flex min-h-9 items-center gap-2.5 rounded-[14px] px-2 py-1 text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <StatusIcon status={s.status} />
+              <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground">#{s.number}</span>
+              <span
+                className={cn('min-w-0 flex-1 break-words', s.status === 'done' && 'text-muted-foreground line-through')}
+              >
+                {s.title}
+              </span>
+              <span className="shrink-0 **:data-[slot=avatar]:size-[18px]!">
+                <PeopleAvatars people={s.assignees} />
+              </span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/** Runs a change to the issue, then loads it again. */
+function useSave(repo: string, number: number) {
   const queryClient = useQueryClient()
-  const [body, setBody] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const url = `/api/projects/${repo}/issues/${number}`
 
   async function save(write: () => Promise<void>) {
     setSaving(true)
@@ -237,43 +257,90 @@ function Reply({ repo, number, state }: { repo: string; number: number; state: '
       setSaving(false)
     }
   }
+  return { saving, error, save }
+}
+
+function SaveError({ error }: { error: string | null }) {
+  return (
+    error && (
+      <div role="alert">
+        <Notice tone="error">{error}</Notice>
+      </div>
+    )
+  )
+}
+
+const SEND_KEY = navigator.userAgent.includes('Mac') ? '⌘' : 'Ctrl'
+
+function CommentForm({ repo, number }: { repo: string; number: number }) {
+  const me = useMe().data
+  const [body, setBody] = useState('')
+  const { saving, error, save } = useSave(repo, number)
+  const canSend = !saving && body.trim() !== ''
 
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault()
+        if (!canSend) return
         save(async () => {
-          await send(`${url}/comments`, 'POST', { body })
+          await send(`/api/projects/${repo}/issues/${number}/comments`, 'POST', { body })
           setBody('')
         })
       }}
-      className="flex flex-col gap-3"
+      className="mt-5 flex items-start gap-3"
     >
-      <Textarea
-        aria-label="Add a comment"
-        value={body}
-        onChange={(e) => setBody(e.target.value)}
-        placeholder="Add a comment (Markdown works)"
-        rows={3}
-      />
-      {error && (
-        <div role="alert">
-          <Notice tone="error">{error}</Notice>
+      <PersonAvatar login={me?.login ?? null} avatarUrl={me?.avatarUrl} />
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <div className="rounded-2xl bg-input/50 p-1.5 focus-within:ring-2 focus-within:ring-ring/50">
+          <textarea
+            aria-label="Add a comment"
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault()
+                e.currentTarget.form?.requestSubmit()
+              }
+            }}
+            placeholder="Leave a comment… (Markdown works)"
+            // 16px on phones, or iOS zooms in on the field.
+            className="block field-sizing-content min-h-12 w-full resize-none bg-transparent px-2 py-1 text-base outline-none placeholder:text-muted-foreground md:text-sm"
+          />
+          <div className="flex items-center justify-between gap-2 pl-2">
+            <span className="text-xs text-subtle">{SEND_KEY} Enter to send</span>
+            <Button type="submit" disabled={!canSend}>
+              <PaperPlaneRightIcon /> Comment
+            </Button>
+          </div>
         </div>
-      )}
-      <div className="flex justify-end gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          disabled={saving}
-          onClick={() => save(() => send(url, 'PATCH', { state: state === 'OPEN' ? 'closed' : 'open' }))}
-        >
-          {state === 'OPEN' ? 'Close issue' : 'Reopen issue'}
-        </Button>
-        <Button type="submit" disabled={saving || !body.trim()}>
-          Comment
-        </Button>
+        <SaveError error={error} />
       </div>
     </form>
+  )
+}
+
+function Footer({ repo, i }: { repo: string; i: IssueDetail }) {
+  const { saving, error, save } = useSave(repo, i.number)
+  const open = i.state === 'OPEN'
+  return (
+    <>
+      <div className="flex items-center justify-between gap-2">
+        <a href="/issues" className={buttonVariants({ variant: 'ghost' })}>
+          ← All issues
+        </a>
+        <Button
+          variant="secondary"
+          disabled={saving}
+          onClick={() =>
+            save(() => send(`/api/projects/${repo}/issues/${i.number}`, 'PATCH', { state: open ? 'closed' : 'open' }))
+          }
+        >
+          {open ? <CheckIcon /> : <ArrowCounterClockwiseIcon />}
+          {open ? 'Close issue' : 'Reopen issue'}
+        </Button>
+      </div>
+      <SaveError error={error} />
+    </>
   )
 }
