@@ -8,7 +8,7 @@ import { NewIssueDialog } from '@/components/new-issue'
 import { PersonAvatar } from '@/components/person-avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { repoName } from '@/lib/project'
@@ -248,7 +248,11 @@ function Commits({ a }: { a: Activity }) {
 function Ideas({ a }: { a: Activity }) {
   return (
     <div className="flex flex-col gap-4">
-      <IdeaForm repo={a.nameWithOwner} />
+      <Card>
+        <CardContent>
+          <IdeaForm repo={a.nameWithOwner} />
+        </CardContent>
+      </Card>
       {a.ideas.length === 0 ? (
         <Empty>No ideas yet.</Empty>
       ) : (

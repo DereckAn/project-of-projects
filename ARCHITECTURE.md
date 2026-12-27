@@ -13,7 +13,9 @@ Status lives on the GitHub Project board, not in this document.
 5. Let Claude read and act on the same data (MCP server + skill).
 6. See each project's releases and GitHub Packages, and publish a release (app binaries, Minecraft mod `.jar` files) from the dashboard.
 
-Non-goals for now: hosting it online, multi-user, a database.
+7. Open it from anywhere: visitors see public projects read-only, and only the owner signs in (planned, #135).
+
+Non-goals for now: multi-user, a database.
 
 ## System overview
 
@@ -103,7 +105,7 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 
 Private repos can't use raw GitHub URLs from the browser, so the server fetches `GET /api/img/{owner}/{repo}/{path}` (image files only, anywhere in the repo, so README images work too) through `gh api ... -H "Accept: application/vnd.github.raw"`.
 
-**Ideas.** An idea is a GitHub issue with the `idea` label in the project's repo. Dashboard form → a new issue with the `idea` label. The New issue dialog (project page and ⌘K) creates any other issue, with the labels you pick. From Claude, `/gh-issue-flow` does the same and also adds it to the Project board. The dashboard lists `idea` issues separately from the other issues.
+**Ideas.** An idea is a GitHub issue with the `idea` label in the project's repo. The New idea button on the Ideas page and the form on a project's Ideas tab both create one. The New issue dialog (project page and ⌘K) creates any other issue, with the labels you pick. From Claude, `/gh-issue-flow` does the same and also adds it to the Project board. The dashboard lists `idea` issues separately from the other issues.
 
 ## Stack
 
@@ -240,8 +242,10 @@ Board: [project-of-projects](https://github.com/users/DereckAn/projects/12). Mil
 | M6 · Releases and packages | [#29 See and publish releases and packages](https://github.com/DereckAn/project-of-projects/issues/29) |
 | M7 · Workspace views | [#53 Quick wins in the dashboard UI](https://github.com/DereckAn/project-of-projects/issues/53), [#54 Dashboard home](https://github.com/DereckAn/project-of-projects/issues/54), [#55 Inbox from GitHub notifications](https://github.com/DereckAn/project-of-projects/issues/55), [#56 Issues across projects](https://github.com/DereckAn/project-of-projects/issues/56), [#57 Project overview](https://github.com/DereckAn/project-of-projects/issues/57) |
 | M8 · Planning views | [#58 Planning views from milestones and releases](https://github.com/DereckAn/project-of-projects/issues/58) |
+| M9 · Design refresh | [#119 Design refresh](https://github.com/DereckAn/project-of-projects/issues/119) |
+| M10 · Online | [#135 Put the dashboard online](https://github.com/DereckAn/project-of-projects/issues/135) |
 
-Suggested order: M0 → M1 → M2 → M3 → M7 → M6 → M5 → M4 → M8. M7 builds on the sidebar UI; M4 touches another repo, and the manual init command covers it until then; M8 needs due dates on the milestones to have something to plan with.
+Suggested order: M0 → M1 → M2 → M3 → M7 → M6 → M5 → M4 → M8 → M9 → M10. M7 builds on the sidebar UI; M4 touches another repo, and the manual init command covers it until then; M8 needs due dates on the milestones to have something to plan with.
 
 ## Open questions
 
@@ -256,6 +260,9 @@ Suggested order: M0 → M1 → M2 → M3 → M7 → M6 → M5 → M4 → M8. M7 
 
 | Date | Decision | Why | Issue |
 |---|---|---|---|
+| 2026-12-27 | Every page follows the [reference dashboard](https://nextjs-project-management-dashboard-kivo.shadcnadmin.com/) closely, down to sizes, spacing and colors, measured from its dark theme. Still our own code on shadcn/ui, none from the template | The owner wants that look, and small differences add up | #119 |
+| 2026-12-27 | The dashboard stays always dark, with no light theme or theme switch in Settings | Confirmed by the owner; one theme to maintain | #121 |
+| 2026-12-27 | The dashboard will go online: visitors read-only and public projects only, the owner signs in with GitHub. Supersedes "Run locally only" of 2026-12-14; the host is open until #136 | The owner wants to open it from anywhere and show it to others | #135 |
 | 2026-12-25 | Initialize clones, pushes and opens a PR per request; the open PR on GitHub is the only record of it | Nothing to sync or clean up, and the link disappears by itself when the PR merges or closes | #25 |
 | 2026-12-24 | A mod's Modrinth project is a `modrinth` field in `.project-metadata.mdx`, not in `projects.toml` | It belongs to the mod and travels with its repo; projects-cli's schema allows extra fields | #33 |
 | 2026-12-24 | Modrinth is called through `curl`, not an HTTP crate | Same pattern as `gh`; one multipart upload and four reads don't justify a TLS stack in the build | #33 |
