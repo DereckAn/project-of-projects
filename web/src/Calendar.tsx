@@ -1,51 +1,17 @@
-import { useQuery } from '@tanstack/react-query'
-import {
-  CaretLeftIcon,
-  CaretRightIcon,
-  CheckCircleIcon,
-  CircleIcon,
-  FlagIcon,
-  GitMergeIcon,
-  TagIcon,
-} from '@phosphor-icons/react'
+import { CaretLeftIcon, CaretRightIcon } from '@phosphor-icons/react'
 import { useLayoutEffect, useRef, useState } from 'react'
 
-import { AppShell, Notice, PageHeader, ProjectChip, RefreshButton } from '@/components/app-shell'
+import { AppShell, Notice, PageHeader, RefreshButton } from '@/components/app-shell'
+import { EntryList } from '@/components/entry-list'
 import { Segmented } from '@/components/segmented'
 import { Button } from '@/components/ui/button'
-import { addDays, dayKey, dueKey, keyToDate, monthDays } from '@/lib/calendar'
-import { linkTo } from '@/lib/issue'
+import { addDays, dayKey, keyToDate, monthDays, weekDays } from '@/lib/calendar'
+import { countText, type Entry, entryLink, groupEntries, kindOf, useEntries } from '@/lib/entries'
 import { projectCode, projectColor, repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
 
-import { getJson, useNow } from './api'
+import { useNow } from './api'
 
-// Matches calendar::Entry in crates/core.
-type Entry = {
-  kind: 'due' | 'issue-due' | 'release' | 'merged' | 'closed'
-  repo: string
-  number: number | null
-  title: string
-  url: string
-  at: string
-}
-
-// `one` and `many` are for the counts under the page's title.
-const KINDS = [
-  { kind: 'due', label: 'Milestones due', one: 'milestone due', many: 'milestones due', icon: FlagIcon, dot: 'bg-amber-400', text: 'text-amber-400' },
-  { kind: 'issue-due', label: 'Issues due', one: 'issue due', many: 'issues due', icon: CircleIcon, dot: 'bg-muted-foreground', text: 'text-muted-foreground' },
-  { kind: 'release', label: 'Releases', one: 'release', many: 'releases', icon: TagIcon, dot: 'bg-sky-400', text: 'text-sky-400' },
-  { kind: 'merged', label: 'Merged pull requests', one: 'pull request merged', many: 'pull requests merged', icon: GitMergeIcon, dot: 'bg-violet-400', text: 'text-violet-400' },
-  { kind: 'closed', label: 'Closed issues', one: 'issue closed', many: 'issues closed', icon: CheckCircleIcon, dot: 'bg-emerald-400', text: 'text-emerald-400' },
-] as const
-const kindOf = (e: Entry) => KINDS.find((k) => k.kind === e.kind)!
-
-/** Due dates are days; everything else happened at a time. */
-const isDay = (e: Entry) => e.kind === 'due' || e.kind === 'issue-due'
-
-/** A release opens the project's Releases tab; milestones have no page here. */
-const entryLink = (e: Entry) =>
-  e.kind === 'release' ? { href: `/projects/${e.repo}?tab=releases` } : linkTo(e.url)
 const entryTip = (e: Entry) => `${e.title}\n${kindOf(e).label} · ${repoName(e.repo)}${e.number === null ? '' : ` #${e.number}`}`
 
 /** Lines that fit in a day's cell, "+2 more" included. */
@@ -61,7 +27,7 @@ const monthStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), 1)
 /** The days on screen when `view` shows `day`: whole weeks, from Sunday. */
 function daysOf(view: View, day: Date): Date[] {
   if (view === 'month') return monthDays(monthStart(day))
-  return Array.from({ length: 7 }, (_, i) => addDays(day, i - day.getDay()))
+  return weekDays(addDays(day, -day.getDay()))
 }
 
 function periodLabel(view: View, days: Date[], shown: Date): string {
@@ -77,24 +43,10 @@ export default function CalendarPage() {
   const [shown, setShown] = useState(() => new Date())
   const [selected, setSelected] = useState(() => dayKey(new Date()))
   const days = daysOf(view, shown)
-  // A day more on each side: due dates are in UTC, days on the page are local.
-  const from = addDays(days[0], -1).toISOString()
-  const to = addDays(days[days.length - 1], 2).toISOString()
-  const entries = useQuery({
-    queryKey: ['calendar', from, to],
-    queryFn: () => getJson<Entry[]>(`/api/calendar?from=${from}&to=${to}`),
-  })
-
-  const byDay = new Map<string, Entry[]>()
-  for (const e of entries.data ?? []) {
-    const key = isDay(e) ? dueKey(e.at) : dayKey(new Date(e.at))
-    byDay.set(key, [...(byDay.get(key) ?? []), e])
-  }
+  const entries = useEntries(days)
+  const byDay = groupEntries(entries.data ?? [])
   const outside = (d: Date) => view === 'month' && d.getMonth() !== shown.getMonth()
   const inPeriod = days.filter((d) => !outside(d)).flatMap((d) => byDay.get(dayKey(d)) ?? [])
-  const counts = KINDS.map((k) => [inPeriod.filter((e) => e.kind === k.kind).length, k] as const)
-    .filter(([n]) => n > 0)
-    .map(([n, k]) => `${n} ${n === 1 ? k.one : k.many}`)
   const today = dayKey(new Date(useNow(60_000)))
 
   /** Shows the period of `day` and that day's detail. */
@@ -124,7 +76,7 @@ export default function CalendarPage() {
             ? 'Loading…'
             : entries.isError
               ? "What's due and what shipped in your selected projects"
-              : counts.join(' · ') || `Nothing this ${view}`
+              : countText(inPeriod) || `Nothing this ${view}`
         }
       />
       {entries.isError && (
@@ -373,35 +325,7 @@ function DayDetail({ day, entries, loading }: { day: Date; entries: Entry[]; loa
       </header>
       {/* A new day starts at the top. */}
       <div key={day.getTime()} className="flex min-h-0 flex-col gap-5 overflow-y-auto overscroll-contain px-5 pb-5 empty:hidden">
-        {KINDS.map(({ kind, label, icon: Icon, text }) => {
-          const list = entries.filter((e) => e.kind === kind)
-          if (list.length === 0) return null
-          return (
-            <section key={kind}>
-              <h3 className="mb-2 flex items-center gap-1.5 text-xs font-medium text-subtle">
-                <Icon className={cn('size-3.5', text)} /> {label}
-                <span className="tabular-nums">{list.length}</span>
-              </h3>
-              <ul className="flex flex-col gap-3">
-                {list.map((e) => (
-                  <li key={e.url} className="flex gap-2.5 text-sm">
-                    <ProjectChip repo={e.repo} className="h-5 w-8 text-[9px]" />
-                    <div className="min-w-0">
-                      <a {...entryLink(e)} className="break-words hover:underline">
-                        {e.title}
-                      </a>
-                      <p className="text-xs text-muted-foreground">
-                        {repoName(e.repo)}
-                        {e.number !== null && ` #${e.number}`}
-                        {!isDay(e) && ` · ${new Date(e.at).toLocaleTimeString(undefined, { timeStyle: 'short' })}`}
-                      </p>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )
-        })}
+        <EntryList entries={entries} />
       </div>
     </aside>
   )

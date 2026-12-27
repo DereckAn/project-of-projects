@@ -66,7 +66,7 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 
 ### Key flows
 
-**Dashboard (`/`).** `GET /api/overview` → a strip of numbers, commits per week for the last 26 weeks, a "needs attention" list (failing default-branch CI, then projects with open PRs) and recent activity. `GET /api/board` adds what's in progress, for the progress graph. One project filter applies to everything on the page. The charts are Baby UI's Line Chart with Chart Brush and Ring Chart, reduced to what the page uses, in `web/src/components/charts/`. New cards use `DashboardCard`.
+**Dashboard (`/`).** `GET /api/overview` → a strip of numbers, commits per week for the last 26 weeks, a "needs attention" list (failing default-branch CI, then projects with open PRs) and recent activity. `GET /api/board` adds what's in progress, for the progress graph. `GET /api/calendar` fills two cards about this week, Monday to Sunday: a small timeline with one bar per project over the days with something due, released, merged, closed or in progress, and a week calendar that lists the chosen day. The Calendar page shares their parts in `web/src/lib/entries.ts`. One project filter applies to everything on the page. The charts are Baby UI's Line Chart with Chart Brush and Ring Chart, reduced to what the page uses, in `web/src/components/charts/`. New cards use `DashboardCard`.
 
 **Inbox (`/inbox`).** `GET /api/notifications?all` → All / Unread / Mentions tabs grouped by day, with a detail pane. The sidebar's unread badge uses the same query. Marking as read updates GitHub first, then the page.
 
