@@ -3,13 +3,13 @@ import {
   ArrowSquareOutIcon,
   CaretLeftIcon,
   CaretRightIcon,
-  CheckCircleIcon,
-  CircleIcon,
 } from '@phosphor-icons/react'
 import { useState } from 'react'
 
 import { AppShell, Notice, RefreshButton } from '@/components/app-shell'
+import { Activity, type TimelineItem } from '@/components/activity'
 import { type Issue, LabelBadge } from '@/components/issue-row'
+import { type IssueLink, LinkedIssue } from '@/components/linked-issue'
 import { Markdown } from '@/components/markdown'
 import { PersonAvatar } from '@/components/person-avatar'
 import { Property } from '@/components/property'
@@ -17,7 +17,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { dueDate } from '@/lib/calendar'
-import { issueHref, issueNeighbors } from '@/lib/issue'
+import { closedAs, issueHref, issueNeighbors } from '@/lib/issue'
 import { repoName } from '@/lib/project'
 import { cn, timeAgo } from '@/lib/utils'
 
@@ -34,22 +34,6 @@ type IssueDetail = Issue & {
   subIssues: IssueLink[]
   timeline: TimelineItem[]
 }
-
-type IssueLink = { repo: string; number: number; title: string; url: string; state: 'OPEN' | 'CLOSED' }
-
-type Person = { login: string; avatarUrl: string }
-
-type TimelineItem = { actor: Person | null; createdAt: string } & Event
-
-type Event =
-  | { kind: 'comment'; bodyHtml: string; url: string }
-  | { kind: 'closed'; stateReason: string | null }
-  | { kind: 'reopened' }
-  | { kind: 'labeled' | 'unlabeled'; label: { name: string; color: string } }
-  | { kind: 'assigned' | 'unassigned'; assignee: Person | null }
-  | { kind: 'milestoned' | 'demilestoned'; milestoneTitle: string }
-  | { kind: 'renamed'; previousTitle: string; currentTitle: string }
-  | { kind: 'referenced'; source: { kind: string; repo: string; number: number; title: string; url: string } }
 
 /** /projects/{owner}/{repo}/issues/{number} */
 export default function IssueDetailPage({ repo, number }: { repo: string; number: number }) {
@@ -169,17 +153,7 @@ function Detail({ repo, i }: { repo: string; i: IssueDetail }) {
               </ul>
             </section>
           )}
-          <section>
-            <h2 className="mb-3 text-sm font-medium">Activity</h2>
-            {i.timeline.length === 0 && <p className="text-sm text-muted-foreground">No activity yet.</p>}
-            <ol className="flex flex-col gap-3">
-              {i.timeline.map((t, index) => (
-                <li key={index}>
-                  <TimelineEntry t={t} now={now} />
-                </li>
-              ))}
-            </ol>
-          </section>
+          <Activity items={i.timeline} />
           <Reply repo={repo} number={i.number} state={i.state} />
         </div>
         <aside
@@ -229,14 +203,6 @@ function Detail({ repo, i }: { repo: string; i: IssueDetail }) {
   )
 }
 
-function StateIcon({ state }: { state: 'OPEN' | 'CLOSED' }) {
-  return state === 'OPEN' ? (
-    <CircleIcon className="size-4 shrink-0 text-emerald-400" aria-label="Open" />
-  ) : (
-    <CheckCircleIcon className="size-4 shrink-0 text-violet-400" aria-label="Closed" />
-  )
-}
-
 function StateBadge({ state, reason }: { state: 'OPEN' | 'CLOSED'; reason: string | null }) {
   return (
     <span
@@ -248,106 +214,6 @@ function StateBadge({ state, reason }: { state: 'OPEN' | 'CLOSED'; reason: strin
       {state === 'OPEN' ? 'Open' : `Closed${closedAs(reason)}`}
     </span>
   )
-}
-
-/** " as not planned"; plain "Closed" already means completed. */
-const closedAs = (reason: string | null) =>
-  reason === 'NOT_PLANNED' || reason === 'DUPLICATE' ? ` as ${reason.toLowerCase().replace('_', ' ')}` : ''
-
-function LinkedIssue({ link }: { link: IssueLink }) {
-  return (
-    <a href={issueHref(link.repo, link.number)} className="flex items-start gap-2 hover:underline">
-      <span className="mt-0.5">
-        <StateIcon state={link.state} />
-      </span>
-      <span className="min-w-0">
-        {link.title} <span className="text-muted-foreground">#{link.number}</span>
-      </span>
-    </a>
-  )
-}
-
-function TimelineEntry({ t, now }: { t: TimelineItem; now: number }) {
-  const actor = t.actor?.login ?? 'someone'
-  const time = (
-    <time dateTime={t.createdAt} title={new Date(t.createdAt).toLocaleString()}>
-      {timeAgo(new Date(t.createdAt).getTime(), now)}
-    </time>
-  )
-  const avatar = <PersonAvatar login={actor} avatarUrl={t.actor?.avatarUrl} />
-
-  if (t.kind === 'comment') {
-    return (
-      <article className="overflow-hidden rounded-2xl bg-card ring-1 ring-border">
-        <header className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
-          {avatar}
-          <span className="font-medium text-foreground">{actor}</span>
-          <a href={t.url} target="_blank" rel="noreferrer" className="hover:text-foreground">
-            commented {time}
-          </a>
-        </header>
-        <div className="p-4">
-          <Markdown html={t.bodyHtml} />
-        </div>
-      </article>
-    )
-  }
-  return (
-    <p className="flex items-start gap-2 px-4 text-xs leading-5 text-muted-foreground">
-      {avatar}
-      <span className="min-w-0 break-words">
-        <span className="font-medium text-foreground">{actor}</span> {eventText(t)} · {time}
-      </span>
-    </p>
-  )
-}
-
-function eventText(t: Exclude<Event, { kind: 'comment' }>): React.ReactNode {
-  switch (t.kind) {
-    case 'closed':
-      return `closed this${closedAs(t.stateReason)}`
-    case 'reopened':
-      return 'reopened this'
-    case 'labeled':
-      return (
-        <>
-          added <LabelBadge label={t.label} />
-        </>
-      )
-    case 'unlabeled':
-      return (
-        <>
-          removed <LabelBadge label={t.label} />
-        </>
-      )
-    case 'assigned':
-      return `assigned ${t.assignee?.login ?? 'someone'}`
-    case 'unassigned':
-      return `unassigned ${t.assignee?.login ?? 'someone'}`
-    case 'milestoned':
-      return `added this to ${t.milestoneTitle}`
-    case 'demilestoned':
-      return `removed this from ${t.milestoneTitle}`
-    case 'renamed':
-      return `renamed this from “${t.previousTitle}” to “${t.currentTitle}”`
-    case 'referenced': {
-      const { source } = t
-      const isIssue = source.kind === 'Issue'
-      return (
-        <>
-          mentioned this in {isIssue ? 'issue' : 'pull request'}{' '}
-          <a
-            {...(isIssue
-              ? { href: issueHref(source.repo, source.number) }
-              : { href: source.url, target: '_blank', rel: 'noreferrer' })}
-            className="text-foreground hover:underline"
-          >
-            {source.title} #{source.number}
-          </a>
-        </>
-      )
-    }
-  }
 }
 
 /** Comment box plus Close / Reopen. */

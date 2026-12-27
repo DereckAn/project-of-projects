@@ -9,7 +9,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use pop_core::activity::{self, Activity, CommitDiff, Label};
+use pop_core::activity::{self, Activity, CommitDiff, FileDiff, Label};
 use pop_core::board::{self, Board};
 use pop_core::calendar::{self, Entry};
 use pop_core::events::{self, Event};
@@ -22,6 +22,7 @@ use pop_core::modrinth;
 use pop_core::notifications::{self, Notification};
 use pop_core::overview::{self, Overview};
 use pop_core::project::{self, ProjectOverview};
+use pop_core::pulls::{self, PullDetail};
 use pop_core::releases::{self, NewRelease, Published};
 use pop_core::store::{self, StoreError};
 use pop_core::tempdir::TempDir;
@@ -116,6 +117,14 @@ async fn main() {
         .route(
             "/api/projects/{owner}/{repo}/issues/{number}/status",
             axum::routing::put(set_issue_status),
+        )
+        .route(
+            "/api/projects/{owner}/{repo}/pulls/{number}",
+            get(pull_detail),
+        )
+        .route(
+            "/api/projects/{owner}/{repo}/pulls/{number}/files",
+            get(pull_files),
         )
         .route("/api/board", get(get_board))
         .route("/api/calendar", get(get_calendar))
@@ -671,6 +680,22 @@ async fn issue_detail(
     r.apply();
     Ok(Json(
         issues::detail(&format!("{owner}/{repo}"), number).await?,
+    ))
+}
+
+async fn pull_detail(
+    Path((owner, repo, number)): Path<(String, String, u32)>,
+) -> Result<Json<PullDetail>, ApiError> {
+    Ok(Json(
+        pulls::detail(&format!("{owner}/{repo}"), number).await?,
+    ))
+}
+
+async fn pull_files(
+    Path((owner, repo, number)): Path<(String, String, u32)>,
+) -> Result<Json<Vec<FileDiff>>, ApiError> {
+    Ok(Json(
+        pulls::files(&format!("{owner}/{repo}"), number).await?,
     ))
 }
 

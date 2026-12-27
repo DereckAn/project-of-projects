@@ -11,7 +11,7 @@ import {
 import { Notice } from '@/components/app-shell'
 import { PersonAvatar } from '@/components/person-avatar'
 import { Skeleton } from '@/components/ui/skeleton'
-import { issueHref } from '@/lib/issue'
+import { linkTo } from '@/lib/issue'
 import { groupByDay, timeAgo } from '@/lib/utils'
 
 import { getJson, useNow } from './api'
@@ -66,7 +66,7 @@ export function ProjectActivity({ repo }: { repo: string }) {
             <h2 className="border-b bg-muted/40 px-4 py-2 text-xs font-medium text-muted-foreground">{day}</h2>
             <ul className="divide-y border-b">
               {list.map((e) => (
-                <EventRow key={e.id} e={e} repo={repo} now={now} />
+                <EventRow key={e.id} e={e} now={now} />
               ))}
             </ul>
           </section>
@@ -86,20 +86,15 @@ export function ProjectActivity({ repo }: { repo: string }) {
   )
 }
 
-function EventRow({ e, repo, now }: { e: Event; repo: string; now: number }) {
+function EventRow({ e, now }: { e: Event; now: number }) {
   const [label, SubjectIcon] = SUBJECTS[e.subject]
   const Icon = e.action === 'commented on' ? ChatCircleIcon : SubjectIcon
-  // Issues have a page here; everything else opens on GitHub.
-  const link =
-    e.subject === 'issue' && e.number !== null
-      ? { href: issueHref(repo, e.number) }
-      : { href: e.url, target: '_blank', rel: 'noreferrer' }
   return (
     <li className="flex items-center gap-3 px-4 py-2.5 text-sm">
       <Icon className="size-4 shrink-0 text-muted-foreground" />
       <PersonAvatar login={e.actor} avatarUrl={e.avatarUrl} className="shrink-0" />
       <div className="min-w-0 flex-1">
-        <a {...link} className="block truncate hover:underline">
+        <a {...linkTo(e.url)} className="block truncate hover:underline">
           {e.title ?? `#${e.number}`}
         </a>
         <p className="text-xs break-words text-muted-foreground">

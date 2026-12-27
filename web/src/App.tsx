@@ -8,6 +8,7 @@ import InboxPage from './Inbox'
 import IssueDetailPage from './IssueDetail'
 import IssuesPage from './Issues'
 import ProjectPage from './Project'
+import PullDetailPage from './PullDetail'
 import TimelinePage from './Timeline'
 
 // ponytail: path matching by hand; switch to a router once there are more pages.
@@ -23,6 +24,8 @@ export default function App() {
   if (commit) return <CommitDiffPage repo={commit[1]} sha={commit[2]} />
   const issue = path.match(/^\/projects\/([^/]+\/[^/]+)\/issues\/(\d+)\/?$/)
   if (issue) return <IssueDetailPage repo={issue[1]} number={Number(issue[2])} />
+  const pull = path.match(/^\/projects\/([^/]+\/[^/]+)\/pulls\/(\d+)\/?$/)
+  if (pull) return <PullDetailPage repo={pull[1]} number={Number(pull[2])} />
   const project = path.match(/^\/projects\/([^/]+\/[^/]+)\/?$/)
   if (project) return <ProjectPage repo={project[1]} />
   if (/^\/projects\/?$/.test(path)) return <Catalog />

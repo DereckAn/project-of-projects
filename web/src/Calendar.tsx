@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { AppShell, Notice, PageHeader, ProjectChip, RefreshButton } from '@/components/app-shell'
 import { Button } from '@/components/ui/button'
 import { addDays, dayKey, dueKey, keyToDate, monthDays } from '@/lib/calendar'
+import { linkTo } from '@/lib/issue'
 import { repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
 
@@ -233,7 +234,7 @@ function DayDetail({ day, entries, loading }: { day: Date; entries: Entry[]; loa
                   <li key={e.url} className="flex gap-2.5 text-sm">
                     <ProjectChip repo={e.repo} className="h-5 w-8 text-[9px]" />
                     <div className="min-w-0">
-                      <a href={e.url} target="_blank" rel="noreferrer" className="break-words hover:underline">
+                      <a {...linkTo(e.url)} className="break-words hover:underline">
                         {e.title}
                       </a>
                       <p className="text-xs text-muted-foreground">

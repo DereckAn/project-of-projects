@@ -34,9 +34,9 @@ struct Repository {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct PageInfo {
-    has_next_page: bool,
-    end_cursor: Option<String>,
+pub(crate) struct PageInfo {
+    pub has_next_page: bool,
+    pub end_cursor: Option<String>,
 }
 
 /// Which open issues to return; "me" is the logged-in `gh` user.
@@ -142,33 +142,56 @@ query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
         ASSIGNED_EVENT, UNASSIGNED_EVENT, MILESTONED_EVENT, DEMILESTONED_EVENT,
         RENAMED_TITLE_EVENT, CROSS_REFERENCED_EVENT
       ]) {
-        nodes {
-          kind: __typename
-          ... on IssueComment { createdAt actor: author { login avatarUrl } bodyHTML url }
-          ... on ClosedEvent { createdAt actor { login avatarUrl } stateReason }
-          ... on ReopenedEvent { createdAt actor { login avatarUrl } }
-          ... on LabeledEvent { createdAt actor { login avatarUrl } label { name color } }
-          ... on UnlabeledEvent { createdAt actor { login avatarUrl } label { name color } }
-          ... on AssignedEvent { createdAt actor { login avatarUrl } assignee { ... on Actor { login avatarUrl } } }
-          ... on UnassignedEvent { createdAt actor { login avatarUrl } assignee { ... on Actor { login avatarUrl } } }
-          ... on MilestonedEvent { createdAt actor { login avatarUrl } milestoneTitle }
-          ... on DemilestonedEvent { createdAt actor { login avatarUrl } milestoneTitle }
-          ... on RenamedTitleEvent { createdAt actor { login avatarUrl } previousTitle currentTitle }
-          ... on CrossReferencedEvent {
-            createdAt
-            actor { login avatarUrl }
-            source {
-              kind: __typename
-              ... on Issue { number title url repository { nameWithOwner } }
-              ... on PullRequest { number title url repository { nameWithOwner } }
-            }
-          }
-        }
+        nodes { ...event }
         pageInfo { hasNextPage endCursor }
       }
     }
   }
 }
+"#;
+
+/// The `event` and `link` fragments, for issues and pull requests.
+pub(crate) const FRAGMENTS: &str = r#"
+fragment event on Node {
+  kind: __typename
+  ... on IssueComment { createdAt actor: author { ...who } bodyHTML url }
+  ... on ClosedEvent { createdAt actor { ...who } stateReason }
+  ... on ReopenedEvent { createdAt actor { ...who } }
+  ... on LabeledEvent { createdAt actor { ...who } label { name color } }
+  ... on UnlabeledEvent { createdAt actor { ...who } label { name color } }
+  ... on AssignedEvent { createdAt actor { ...who } assignee { ...who } }
+  ... on UnassignedEvent { createdAt actor { ...who } assignee { ...who } }
+  ... on MilestonedEvent { createdAt actor { ...who } milestoneTitle }
+  ... on DemilestonedEvent { createdAt actor { ...who } milestoneTitle }
+  ... on RenamedTitleEvent { createdAt actor { ...who } previousTitle currentTitle }
+  ... on CrossReferencedEvent {
+    createdAt
+    actor { ...who }
+    source {
+      kind: __typename
+      ... on Issue { number title url repository { nameWithOwner } }
+      ... on PullRequest { number title url repository { nameWithOwner } }
+    }
+  }
+  ... on PullRequestReview {
+    createdAt
+    actor: author { ...who }
+    state
+    bodyHTML
+    url
+    comments(first: 50) { nodes { path line bodyHTML url } }
+  }
+  ... on ReviewRequestedEvent {
+    createdAt
+    actor { ...who }
+    reviewer: requestedReviewer { ... on Actor { login } ... on Team { login: name } }
+  }
+  ... on MergedEvent { createdAt actor { ...who } }
+  ... on ReadyForReviewEvent { createdAt actor { ...who } }
+  ... on ConvertToDraftEvent { createdAt actor { ...who } }
+  ... on HeadRefForcePushedEvent { createdAt actor { ...who } }
+}
+fragment who on Actor { login avatarUrl }
 fragment link on Issue { number title url state repository { nameWithOwner } }"#;
 
 /// One issue with its comments, events and sub-issues.
@@ -266,6 +289,50 @@ pub enum Event {
     },
     #[serde(rename(deserialize = "CrossReferencedEvent", serialize = "referenced"))]
     Referenced { source: Reference },
+    // Only on pull requests.
+    #[serde(rename(deserialize = "PullRequestReview", serialize = "reviewed"))]
+    Reviewed {
+        /// APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED, or PENDING (my own, not sent).
+        state: String,
+        #[serde(rename(deserialize = "bodyHTML"))]
+        body_html: String,
+        url: String,
+        #[serde(deserialize_with = "nodes")]
+        comments: Vec<ReviewComment>,
+    },
+    #[serde(rename(deserialize = "ReviewRequestedEvent", serialize = "review-requested"))]
+    ReviewRequested { reviewer: Option<Login> },
+    #[serde(rename(deserialize = "MergedEvent", serialize = "merged"))]
+    Merged,
+    #[serde(rename(deserialize = "ReadyForReviewEvent", serialize = "ready"))]
+    Ready,
+    #[serde(rename(deserialize = "ConvertToDraftEvent", serialize = "drafted"))]
+    Drafted,
+    #[serde(rename(deserialize = "HeadRefForcePushedEvent", serialize = "force-pushed"))]
+    ForcePushed,
+}
+
+/// A person or a team.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Login {
+    pub login: String,
+}
+
+/// A review's comment on a file.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewComment {
+    pub path: String,
+    /// None when the comment is outdated or about the whole file.
+    pub line: Option<u32>,
+    #[serde(rename(deserialize = "bodyHTML"))]
+    pub body_html: String,
+    pub url: String,
+}
+
+/// `{ nodes: [...] }` → the list.
+fn nodes<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Vec<T>, D::Error> {
+    Ok(raw::Nodes::deserialize(d)?.nodes)
 }
 
 /// `{ nameWithOwner }` → `owner/name`.
@@ -294,9 +361,9 @@ struct RawDetail {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Timeline {
-    nodes: Vec<TimelineItem>,
-    page_info: PageInfo,
+pub(crate) struct Timeline {
+    pub nodes: Vec<TimelineItem>,
+    pub page_info: PageInfo,
 }
 
 impl From<RawDetail> for IssueDetail {
@@ -331,7 +398,7 @@ pub async fn detail(repo: &str, number: u32) -> Result<IssueDetail, GhError> {
         .ok_or_else(|| GhError::Other(format!("`{repo}` is not owner/name")))?;
     let page = async |cursor: Option<String>| {
         let vars = json!({ "owner": owner, "name": name, "number": number, "cursor": cursor });
-        let data: Data = gh::graphql(DETAIL, vars).await?;
+        let data: Data = gh::graphql(&format!("{DETAIL}{FRAGMENTS}"), vars).await?;
         Ok::<_, GhError>(data.repository.issue)
     };
     let mut raw = page(None).await?;

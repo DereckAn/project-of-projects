@@ -13,6 +13,7 @@ pub mod modrinth;
 pub mod notifications;
 pub mod overview;
 pub mod project;
+pub mod pulls;
 pub mod releases;
 pub mod store;
 pub mod tempdir;
