@@ -11,7 +11,7 @@ use crate::ideas;
 const RECENT: usize = 15;
 
 /// How many weeks of commits to count.
-const WEEKS: usize = 8;
+const WEEKS: usize = 26;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -336,7 +336,7 @@ mod tests {
             "pullRequests": { "totalCount": 1 },
             "defaultBranchRef": { "target": {
                 "statusCheckRollup": { "state": "FAILURE" },
-                "w0": { "totalCount": 9 }, "w7": { "totalCount": 4 },
+                "w0": { "totalCount": 9 }, "w25": { "totalCount": 4 },
                 "history": { "nodes": [
                     { "oid": "m", "messageHeadline": "Merge pull request #2", "url": "u",
                       "committedDate": "2026-12-20T10:00:00Z", "parents": { "totalCount": 2 }, "author": null },
@@ -374,7 +374,8 @@ mod tests {
         };
         assert_eq!(o.totals, totals);
         assert_eq!(o.failing_ci, ["me/app"]);
-        assert_eq!(o.projects[0].commits_by_week, [9, 0, 0, 0, 0, 0, 0, 4]);
+        let weeks = &o.projects[0].commits_by_week;
+        assert_eq!((weeks.len(), weeks[0], weeks[25]), (WEEKS, 9, 4));
         assert_eq!(o.projects[1].commits_by_week, [0; WEEKS]);
         assert_eq!(o.projects[1].repo, "me/empty");
         assert_eq!(o.projects[1].ci, None);
@@ -398,11 +399,7 @@ mod tests {
             .iter()
             .map(|d| d.format("%m-%d").to_string())
             .collect();
-        assert_eq!(
-            days,
-            [
-                "11-02", "11-09", "11-16", "11-23", "11-30", "12-07", "12-14", "12-21"
-            ]
-        );
+        assert_eq!(days.len(), WEEKS);
+        assert_eq!(days[WEEKS - 3..], ["12-07", "12-14", "12-21"]);
     }
 }

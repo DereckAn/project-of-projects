@@ -16,7 +16,7 @@ import { useState } from 'react'
 
 import { AppShell, Notice, PageHeader, ProjectChip, RefreshButton } from '@/components/app-shell'
 import { DashboardCard } from '@/components/dashboard-card'
-import { CommitGraph, ProgressGraph } from '@/components/dashboard-graphs'
+import { CommitChart, ProgressChart } from '@/components/dashboard-charts'
 import { FilterSelect } from '@/components/filter-select'
 import { PersonAvatar } from '@/components/person-avatar'
 import { buttonVariants } from '@/components/ui/button'
@@ -96,6 +96,8 @@ export default function Dashboard() {
   const commits = weeks.map((_, i) => sum((p) => p.commitsByWeek[i]))
   const [previous, latest] = commits.slice(-2)
   const scope = repo ? repoName(repo) : `${projects.length} ${projects.length === 1 ? 'project' : 'projects'}`
+  const closed = sum((p) => p.closedIssues)
+  const percentDone = Math.round((closed / Math.max(closed + open, 1)) * 100)
   const firstName = me.data && (me.data.name?.split(' ')[0] ?? me.data.login)
 
   return (
@@ -184,7 +186,7 @@ export default function Dashboard() {
           </ul>
           <DashboardCard
             title="Commits"
-            description={`Per week, last ${weeks.length || 8} weeks`}
+            description="Per week. Drag the strip below to see up to half a year"
             action={repo && <CardLink href={`/projects/${repo}?tab=activity`}>Activity</CardLink>}
           >
             {o ? (
@@ -193,24 +195,21 @@ export default function Dashboard() {
                   <Figure label="Last 7 days" value={latest} />
                   <Figure label="7 days before" value={previous} />
                 </dl>
-                <CommitGraph weeks={weeks} counts={commits} />
+                <CommitChart weeks={weeks} counts={commits} />
               </>
             ) : (
               <Loading />
             )}
           </DashboardCard>
-          <DashboardCard title="Progress" description={scope} action={<CardLink href={boardHref(repo)}>Board</CardLink>}>
+          <DashboardCard
+            title="Progress"
+            description={o && `${percentDone}% of issues done · ${scope}`}
+            action={<CardLink href={boardHref(repo)}>Board</CardLink>}
+          >
             {o && inProgress !== undefined ? (
-              <a
-                href={boardHref(repo)}
-                className="flex flex-1 flex-col gap-6 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <ProgressGraph
-                  done={sum((p) => p.closedIssues)}
-                  inProgress={inProgress}
-                  todo={Math.max(open - inProgress, 0)}
-                />
-              </a>
+              <div className="flex flex-1 flex-col gap-6">
+                <ProgressChart done={closed} inProgress={inProgress} todo={Math.max(open - inProgress, 0)} />
+              </div>
             ) : (
               <Loading />
             )}

@@ -5,6 +5,7 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/instrument-sans";
 @import "@fontsource-variable/jetbrains-mono";
+@import "./baby-ui.css";
 
 @custom-variant dark (&:is(.dark *));
 
