@@ -25,6 +25,9 @@ export function monthDays(first: Date): Date[] {
   return Array.from({ length: weeks * 7 }, (_, i) => addDays(start, i))
 }
 
+/** `first` and the six days after it. */
+export const weekDays = (first: Date) => Array.from({ length: 7 }, (_, i) => addDays(first, i))
+
 /** The Monday of the week `d` is in. */
 export const monday = (d: Date) => addDays(d, -((d.getDay() + 6) % 7))
 

@@ -15,13 +15,16 @@ import {
 import { useState } from 'react'
 
 import { AppShell, Notice, PageHeader, ProjectChip, RefreshButton } from '@/components/app-shell'
-import { DashboardCard } from '@/components/dashboard-card'
+import { CardLink, DashboardCard } from '@/components/dashboard-card'
 import { CommitChart, ProgressChart } from '@/components/dashboard-charts'
 import { FilterSelect } from '@/components/filter-select'
 import { PersonAvatar } from '@/components/person-avatar'
+import { WeekCalendar, WeekTimeline } from '@/components/week-cards'
 import { buttonVariants } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { monday, weekDays } from '@/lib/calendar'
+import { useEntries } from '@/lib/entries'
 import { linkTo } from '@/lib/issue'
 import { repoName } from '@/lib/project'
 import { cn, timeAgo } from '@/lib/utils'
@@ -98,6 +101,10 @@ export default function Dashboard() {
   const scope = repo ? repoName(repo) : `${projects.length} ${projects.length === 1 ? 'project' : 'projects'}`
   const closed = sum((p) => p.closedIssues)
   const percentDone = Math.round((closed / Math.max(closed + open, 1)) * 100)
+  const week = weekDays(monday(new Date(useNow(60_000))))
+  const calendar = useEntries(week)
+  const weekEntries = calendar.data?.filter((e) => !repo || e.repo === repo)
+  const error = overview.error ?? board.error ?? calendar.error
   const firstName = me.data && (me.data.name?.split(' ')[0] ?? me.data.login)
 
   return (
@@ -132,9 +139,9 @@ export default function Dashboard() {
           )
         }
       />
-      {(overview.error ?? board.error) && (
+      {error && (
         <div className="mb-4">
-          <Notice tone="error">{(overview.error ?? board.error)?.message}</Notice>
+          <Notice tone="error">{error.message}</Notice>
         </div>
       )}
       {o?.projects.length === 0 && (
@@ -184,6 +191,27 @@ export default function Dashboard() {
               value={o && sum((p) => p.openIdeas)}
             />
           </ul>
+          <WeekTimeline
+            week={week}
+            entries={weekEntries}
+            projects={projects.map((p) => ({
+              ...p,
+              inProgress: board.data?.cards.filter((c) => c.status === 'in-progress' && c.repo === p.repo).length ?? 0,
+            }))}
+          />
+          <DashboardCard
+            title="Progress"
+            description={o && `${percentDone}% of issues done · ${scope}`}
+            action={<CardLink href={boardHref(repo)}>Board</CardLink>}
+          >
+            {o && inProgress !== undefined ? (
+              <div className="flex flex-1 flex-col gap-6">
+                <ProgressChart done={closed} inProgress={inProgress} todo={Math.max(open - inProgress, 0)} />
+              </div>
+            ) : (
+              <Loading />
+            )}
+          </DashboardCard>
           <DashboardCard
             title="Commits"
             description="Per week. Drag the strip below to see up to half a year"
@@ -201,19 +229,7 @@ export default function Dashboard() {
               <Loading />
             )}
           </DashboardCard>
-          <DashboardCard
-            title="Progress"
-            description={o && `${percentDone}% of issues done · ${scope}`}
-            action={<CardLink href={boardHref(repo)}>Board</CardLink>}
-          >
-            {o && inProgress !== undefined ? (
-              <div className="flex flex-1 flex-col gap-6">
-                <ProgressChart done={closed} inProgress={inProgress} todo={Math.max(open - inProgress, 0)} />
-              </div>
-            ) : (
-              <Loading />
-            )}
-          </DashboardCard>
+          <WeekCalendar week={week} entries={weekEntries} />
           <DashboardCard title="Recent activity" description={scope}>
             {o ? (
               <Activity events={o.activity.filter((e) => !repo || e.repo === repo).slice(0, RECENT)} />
@@ -231,14 +247,6 @@ export default function Dashboard() {
 }
 
 const boardHref = (repo: string) => (repo ? `/board?project=${repo}` : '/board')
-
-function CardLink({ href, children }: { href: string; children: React.ReactNode }) {
-  return (
-    <a href={href} className={buttonVariants({ variant: 'ghost' })}>
-      {children}
-    </a>
-  )
-}
 
 function Stat({
   href,

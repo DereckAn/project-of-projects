@@ -1,3 +1,4 @@
+import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 /** A titled card of the Dashboard's grid, with an optional link or control on the right. */
@@ -25,5 +26,14 @@ export function DashboardCard({
       </header>
       {children}
     </section>
+  )
+}
+
+/** A card's link to its full page. */
+export function CardLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <a href={href} className={buttonVariants({ variant: 'ghost' })}>
+      {children}
+    </a>
   )
 }
