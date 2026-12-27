@@ -2,15 +2,12 @@ import { useQuery } from '@tanstack/react-query'
 import {
   ArrowSquareOutIcon,
   GitPullRequestIcon,
-  LightbulbIcon,
   LockIcon,
   PlusIcon,
-  CircleIcon,
-  TagIcon,
 } from '@phosphor-icons/react'
 import { useState } from 'react'
 
-import { AppShell, Notice, ProjectChip, RefreshButton, StatCard } from '@/components/app-shell'
+import { AppShell, Notice, ProjectChip, RefreshButton } from '@/components/app-shell'
 import { type Issue, IssueRows } from '@/components/issue-row'
 import { NewIssueDialog } from '@/components/new-issue'
 import { PersonAvatar } from '@/components/person-avatar'
@@ -142,9 +139,9 @@ function Body({ a }: { a: Activity }) {
 
   return (
     <>
-      <header className="mb-6 flex flex-col gap-2">
+      <header className="mb-5 flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-3">
-          <ProjectChip repo={a.nameWithOwner} className="h-10 w-12 text-xs" />
+          <ProjectChip repo={a.nameWithOwner} className="size-10 text-xs" />
           <h1 className="text-2xl font-semibold tracking-tight">{m?.title ?? repoName(a.nameWithOwner)}</h1>
           {m && <Badge variant="secondary">{m.status}</Badge>}
           {m && <Badge variant="outline">{m.type}</Badge>}
@@ -171,18 +168,6 @@ function Body({ a }: { a: Activity }) {
           {m?.demo && <ExternalButton href={m.demo}>Demo</ExternalButton>}
         </div>
       </header>
-
-      <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard icon={LightbulbIcon} label="Ideas" value={a.openIdeaCount} hint="open" />
-        <StatCard icon={CircleIcon} label="Issues" value={a.openIssueCount - a.openIdeaCount} hint="open, without ideas" />
-        <StatCard icon={GitPullRequestIcon} label="Pull requests" value={a.openPullRequestCount} hint="open" />
-        <StatCard
-          icon={TagIcon}
-          label="Releases"
-          value={a.releaseCount}
-          hint={a.releases[0] ? `latest ${a.releases[0].tagName}` : 'none yet'}
-        />
-      </div>
 
       <Tabs defaultValue={new URLSearchParams(window.location.search).get('tab') ?? 'overview'} className="rounded-2xl bg-panel p-1 ring-1 ring-border">
         <div className="overflow-x-auto">
