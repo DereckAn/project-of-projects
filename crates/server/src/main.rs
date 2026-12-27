@@ -730,7 +730,7 @@ struct CalendarQuery {
     to: String,
 }
 
-/// Milestones due, releases and merged pull requests of the selected projects.
+/// What's due and what was released, merged or closed in the selected projects.
 async fn get_calendar(
     State(s): State<Shared>,
     Query(r): Query<Refresh>,
