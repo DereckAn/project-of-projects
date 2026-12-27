@@ -1,5 +1,16 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarDays, ChartNoAxesGantt, CircleDot, CirclePlus, FolderGit2, Inbox, LayoutDashboard, Lightbulb, RefreshCw, SquareKanban } from 'lucide-react'
+import {
+  ArrowsClockwiseIcon,
+  CalendarBlankIcon,
+  ChartPieSliceIcon,
+  FolderIcon,
+  KanbanIcon,
+  LightbulbIcon,
+  PlusCircleIcon,
+  ListChecksIcon,
+  RowsIcon,
+  TrayIcon,
+} from '@phosphor-icons/react'
 import { useEffect, useState } from 'react'
 
 import {
@@ -20,14 +31,14 @@ import { cn } from '@/lib/utils'
 type Project = { repo: string }
 
 const PAGES = [
-  { href: '/', label: 'Dashboard', icon: LayoutDashboard },
-  { href: '/inbox', label: 'Inbox', icon: Inbox },
-  { href: '/projects', label: 'Projects', icon: FolderGit2 },
-  { href: '/issues', label: 'Issues', icon: CircleDot },
-  { href: '/board', label: 'Board', icon: SquareKanban },
-  { href: '/calendar', label: 'Calendar', icon: CalendarDays },
-  { href: '/timeline', label: 'Timeline', icon: ChartNoAxesGantt },
-  { href: '/ideas', label: 'Ideas', icon: Lightbulb },
+  { href: '/', label: 'Dashboard', icon: ChartPieSliceIcon },
+  { href: '/inbox', label: 'Inbox', icon: TrayIcon },
+  { href: '/projects', label: 'Projects', icon: FolderIcon },
+  { href: '/issues', label: 'Issues', icon: ListChecksIcon },
+  { href: '/board', label: 'Board', icon: KanbanIcon },
+  { href: '/calendar', label: 'Calendar', icon: CalendarBlankIcon },
+  { href: '/timeline', label: 'Timeline', icon: RowsIcon },
+  { href: '/ideas', label: 'Ideas', icon: LightbulbIcon },
 ]
 
 /** ⌘K / Ctrl+K palette: jump to pages and projects, add an issue or idea, refresh. */
@@ -97,16 +108,16 @@ export function CommandPalette({ open, setOpen }: { open: boolean; setOpen: (ope
             <CommandSeparator />
             <CommandGroup heading="Actions">
               <CommandItem value="refresh:">
-                <RefreshCw /> Refresh from GitHub
+                <ArrowsClockwiseIcon /> Refresh from GitHub
               </CommandItem>
               {selected.map(({ repo }) => (
                 <CommandItem key={repo} value={`issue:${repo}`}>
-                  <CirclePlus /> New issue in {repoName(repo)}
+                  <PlusCircleIcon /> New issue in {repoName(repo)}
                 </CommandItem>
               ))}
               {selected.map(({ repo }) => (
                 <CommandItem key={repo} value={`idea:${repo}`}>
-                  <Lightbulb /> New idea in {repoName(repo)}
+                  <LightbulbIcon /> New idea in {repoName(repo)}
                 </CommandItem>
               ))}
             </CommandGroup>

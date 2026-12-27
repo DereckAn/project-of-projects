@@ -1,5 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
-import { CircleDot, ExternalLink, GitCommitHorizontal, GitPullRequest, MessageSquare, Tag } from 'lucide-react'
+import {
+  ArrowSquareOutIcon,
+  ChatCircleIcon,
+  GitCommitIcon,
+  GitPullRequestIcon,
+  CircleIcon,
+  TagIcon,
+} from '@phosphor-icons/react'
 
 import { Notice } from '@/components/app-shell'
 import { PersonAvatar } from '@/components/person-avatar'
@@ -23,10 +30,10 @@ type Event = {
 }
 
 const SUBJECTS = {
-  push: ['branch', GitCommitHorizontal],
-  issue: ['issue', CircleDot],
-  pull: ['pull request', GitPullRequest],
-  release: ['release', Tag],
+  push: ['branch', GitCommitIcon],
+  issue: ['issue', CircleIcon],
+  pull: ['pull request', GitPullRequestIcon],
+  release: ['release', TagIcon],
 } as const
 
 /** The project page's Activity tab: who did what lately, under a heading per day. */
@@ -53,7 +60,7 @@ export function ProjectActivity({ repo }: { repo: string }) {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="overflow-hidden rounded-lg bg-card ring-1 ring-foreground/10">
+      <div className="overflow-hidden rounded-xl bg-card ring-1 ring-border">
         {groupByDay(events.data, (e) => e.createdAt).map(([day, list]) => (
           <section key={day}>
             <h2 className="border-b bg-muted/40 px-4 py-2 text-xs font-medium text-muted-foreground">{day}</h2>
@@ -72,7 +79,7 @@ export function ProjectActivity({ repo }: { repo: string }) {
           rel="noreferrer"
           className="inline-flex items-center gap-1 hover:text-foreground"
         >
-          All pushes and merges on GitHub <ExternalLink className="size-3.5" />
+          All pushes and merges on GitHub <ArrowSquareOutIcon className="size-3.5" />
         </a>
       </p>
     </div>
@@ -81,7 +88,7 @@ export function ProjectActivity({ repo }: { repo: string }) {
 
 function EventRow({ e, repo, now }: { e: Event; repo: string; now: number }) {
   const [label, SubjectIcon] = SUBJECTS[e.subject]
-  const Icon = e.action === 'commented on' ? MessageSquare : SubjectIcon
+  const Icon = e.action === 'commented on' ? ChatCircleIcon : SubjectIcon
   // Issues have a page here; everything else opens on GitHub.
   const link =
     e.subject === 'issue' && e.number !== null

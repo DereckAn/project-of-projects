@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { CaretLeftIcon, CaretRightIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 
 import { AppShell, Notice, PageHeader, ProjectChip, RefreshButton } from '@/components/app-shell'
@@ -66,12 +66,13 @@ export default function TimelinePage() {
     <AppShell title="Timeline" actions={<RefreshButton />}>
       <PageHeader title="Timeline" description="Milestones and releases across your selected projects." />
       <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div role="group" aria-label="Zoom" className="flex gap-1">
+        <div role="group" aria-label="Zoom" className="flex rounded-xl bg-input p-0.5 [&>button]:rounded-lg">
           {VIEWS.map(([value, label]) => (
             <Button
               key={value}
               size="sm"
-              variant={value === unit ? 'secondary' : 'ghost'}
+              variant="ghost"
+              className={cn(value === unit && 'bg-card text-foreground hover:bg-card')}
               aria-pressed={value === unit}
               onClick={() => {
                 setUnit(value)
@@ -84,13 +85,13 @@ export default function TimelinePage() {
         </div>
         <div className="flex items-center gap-1">
           <Button variant="outline" size="sm" aria-label="Earlier" onClick={() => setOffset(offset - count / 2)}>
-            <ChevronLeft />
+            <CaretLeftIcon />
           </Button>
           <Button variant="outline" size="sm" onClick={() => setOffset(0)}>
             Today
           </Button>
           <Button variant="outline" size="sm" aria-label="Later" onClick={() => setOffset(offset + count / 2)}>
-            <ChevronRight />
+            <CaretRightIcon />
           </Button>
         </div>
         <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground sm:ml-auto">
@@ -107,7 +108,7 @@ export default function TimelinePage() {
         <Notice>Your selected projects have no milestones or releases yet.</Notice>
       )}
       {projects.length > 0 && (
-        <div className="relative overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
+        <div className="relative overflow-hidden rounded-2xl bg-card ring-1 ring-border">
           {/* Column lines and today, behind every project. */}
           <div aria-hidden className="pointer-events-none absolute inset-0">
             {columns.slice(1).map((c) => (

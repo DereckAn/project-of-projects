@@ -1,15 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
 import {
-  CircleCheck,
-  CircleDot,
-  CircleX,
-  FolderGit2,
-  GitCommitHorizontal,
-  GitMerge,
-  GitPullRequest,
-  GitPullRequestClosed,
-  Lightbulb,
-} from 'lucide-react'
+  CheckCircleIcon,
+  FolderIcon,
+  GitCommitIcon,
+  GitMergeIcon,
+  GitPullRequestIcon,
+  LightbulbIcon,
+  CircleIcon,
+  XCircleIcon,
+} from '@phosphor-icons/react'
 
 import { AppShell, Notice, PageHeader, ProjectChip, RefreshButton, StatCard } from '@/components/app-shell'
 import { PersonAvatar } from '@/components/person-avatar'
@@ -70,7 +69,7 @@ export default function Dashboard() {
       {o?.projects.length === 0 && (
         <Card>
           <CardContent className="flex flex-col items-center gap-2 py-10 text-center">
-            <FolderGit2 className="size-6 text-muted-foreground" />
+            <FolderIcon className="size-6 text-muted-foreground" />
             <Notice>No projects selected yet.</Notice>
             <a href="/projects" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
               Select projects
@@ -81,21 +80,21 @@ export default function Dashboard() {
       {(overview.isPending || (o && o.projects.length > 0)) && (
         <>
           <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <StatCard icon={Lightbulb} label="Ideas" value={o?.totals.openIdeas ?? '–'} hint="open" />
+            <StatCard icon={LightbulbIcon} label="Ideas" value={o?.totals.openIdeas ?? '–'} hint="open" />
             <StatCard
-              icon={CircleDot}
+              icon={CircleIcon}
               label="Issues"
               value={o ? o.totals.openIssues - o.totals.openIdeas : '–'}
               hint="open, without ideas"
             />
             <StatCard
-              icon={GitPullRequest}
+              icon={GitPullRequestIcon}
               label="Pull requests"
               value={o?.totals.openPullRequests ?? '–'}
               hint="open"
             />
             <StatCard
-              icon={GitCommitHorizontal}
+              icon={GitCommitIcon}
               label="Commits"
               value={o?.totals.commitsThisWeek ?? '–'}
               hint="last 7 days"
@@ -113,7 +112,7 @@ export default function Dashboard() {
 
 function Panel({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-xl bg-muted/30 p-2 ring-1 ring-foreground/10">
+    <section className="rounded-2xl bg-panel p-1 ring-1 ring-border">
       <h2 className="px-2 pt-1 pb-3 text-sm font-medium">{title}</h2>
       {children}
     </section>
@@ -132,7 +131,7 @@ function Loading() {
 
 function List({ children }: { children: React.ReactNode }) {
   return (
-    <ul className="divide-y overflow-hidden rounded-lg bg-card ring-1 ring-foreground/10">{children}</ul>
+    <ul className="divide-y overflow-hidden rounded-xl bg-card ring-1 ring-border">{children}</ul>
   )
 }
 
@@ -142,7 +141,7 @@ function Attention({ o }: { o: Overview }) {
     ...o.failingCi.map((repo) => ({
       repo,
       href: `/projects/${repo}`,
-      icon: <CircleX className="size-4 shrink-0 text-red-400" />,
+      icon: <XCircleIcon className="size-4 shrink-0 text-red-400" />,
       text: 'CI is failing on the default branch',
     })),
     ...o.projects
@@ -150,14 +149,14 @@ function Attention({ o }: { o: Overview }) {
       .map((p) => ({
         repo: p.repo,
         href: `/projects/${p.repo}?tab=prs`,
-        icon: <GitPullRequest className="size-4 shrink-0 text-emerald-400" />,
+        icon: <GitPullRequestIcon className="size-4 shrink-0 text-emerald-400" />,
         text: `${p.openPullRequests} open pull ${p.openPullRequests === 1 ? 'request' : 'requests'}`,
       })),
   ]
   if (items.length === 0) {
     return (
       <p className="flex items-center gap-2 px-2 pb-3 text-sm text-muted-foreground">
-        <CircleCheck className="size-4 text-emerald-400" /> Nothing needs attention.
+        <CheckCircleIcon className="size-4 text-emerald-400" /> Nothing needs attention.
       </p>
     )
   }
@@ -180,12 +179,12 @@ function Attention({ o }: { o: Overview }) {
 }
 
 const EVENTS: Record<EventKind, [string, React.ComponentType<{ className?: string }>, string]> = {
-  commit: ['Commit', GitCommitHorizontal, 'text-muted-foreground'],
-  'issue-opened': ['Issue opened', CircleDot, 'text-emerald-400'],
-  'issue-closed': ['Issue closed', CircleCheck, 'text-violet-400'],
-  'pr-opened': ['Pull request opened', GitPullRequest, 'text-emerald-400'],
-  'pr-merged': ['Pull request merged', GitMerge, 'text-violet-400'],
-  'pr-closed': ['Pull request closed', GitPullRequestClosed, 'text-red-400'],
+  commit: ['Commit', GitCommitIcon, 'text-muted-foreground'],
+  'issue-opened': ['Issue opened', CircleIcon, 'text-emerald-400'],
+  'issue-closed': ['Issue closed', CheckCircleIcon, 'text-violet-400'],
+  'pr-opened': ['Pull request opened', GitPullRequestIcon, 'text-emerald-400'],
+  'pr-merged': ['Pull request merged', GitMergeIcon, 'text-violet-400'],
+  'pr-closed': ['Pull request closed', GitPullRequestIcon, 'text-red-400'],
 }
 
 function Activity({ events }: { events: Event[] }) {

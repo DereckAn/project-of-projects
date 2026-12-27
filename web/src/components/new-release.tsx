@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { X } from 'lucide-react'
+import { XIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 
 import { Notice } from '@/components/app-shell'
@@ -163,7 +163,7 @@ export function NewReleaseDialog({
               Drop files here or click to choose
             </DropZone>
             {files.length > 0 && (
-              <ul className="divide-y rounded-lg ring-1 ring-foreground/10">
+              <ul className="divide-y rounded-lg ring-1 ring-border">
                 {files.map((f) => (
                   <li key={f.name} className="flex items-center gap-2 py-1 pr-1 pl-3 text-sm">
                     <span className="min-w-0 flex-1 break-all">{f.name}</span>
@@ -175,7 +175,7 @@ export function NewReleaseDialog({
                       aria-label={`Remove ${f.name}`}
                       onClick={() => setFiles((old) => old.filter((o) => o !== f))}
                     >
-                      <X />
+                      <XIcon />
                     </Button>
                   </li>
                 ))}
@@ -200,7 +200,7 @@ export function NewReleaseDialog({
                 Also publish to Modrinth as {target.title}
               </Check>
               {useModrinth && (
-                <div className="flex flex-col gap-3 rounded-lg p-3 ring-1 ring-foreground/10">
+                <div className="flex flex-col gap-3 rounded-lg p-3 ring-1 ring-border">
                   <div className="flex flex-col gap-1.5">
                     <Label htmlFor="modrinth-versions">Game versions</Label>
                     <Input
@@ -231,7 +231,7 @@ export function NewReleaseDialog({
                         id="modrinth-file"
                         value={chosenFile.name}
                         onChange={(e) => setModFile(e.target.value)}
-                        className="h-8 min-w-0 rounded-lg border border-input bg-background px-2 text-sm"
+                        className="h-8 min-w-0 field-select text-sm"
                       >
                         {candidates.map((f) => (
                           <option key={f.name}>{f.name}</option>

@@ -1,4 +1,4 @@
-import { Check, Copy } from 'lucide-react'
+import { CheckIcon, CopyIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -27,7 +27,7 @@ export function CopyButton({
         setTimeout(() => setCopied(false), 1500)
       }}
     >
-      {copied ? <Check /> : <Copy />}
+      {copied ? <CheckIcon /> : <CopyIcon />}
       {children && (copied ? 'Copied' : children)}
     </Button>
   )

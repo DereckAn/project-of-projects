@@ -1,16 +1,16 @@
 import { useQueryClient } from '@tanstack/react-query'
 import {
-  Bell,
-  CheckCheck,
-  CircleDot,
-  CirclePlay,
-  ExternalLink,
-  GitCommitHorizontal,
-  GitPullRequest,
-  Inbox,
-  MessagesSquare,
-  Tag,
-} from 'lucide-react'
+  ArrowSquareOutIcon,
+  BellIcon,
+  ChatsCircleIcon,
+  ChecksIcon,
+  GitCommitIcon,
+  GitPullRequestIcon,
+  PlayCircleIcon,
+  CircleIcon,
+  TagIcon,
+  TrayIcon,
+} from '@phosphor-icons/react'
 import { useState } from 'react'
 
 import { AppShell, Notice, PageHeader, ProjectChip, RefreshButton } from '@/components/app-shell'
@@ -23,14 +23,14 @@ import { cn, groupByDay, timeAgo } from '@/lib/utils'
 import { type Notification, send, useNotifications, useNow } from './api'
 
 const KINDS: Record<string, [string, React.ComponentType<{ className?: string }>]> = {
-  Issue: ['issue', CircleDot],
-  PullRequest: ['pull request', GitPullRequest],
-  Release: ['releases', Tag],
-  CheckSuite: ['CI runs', CirclePlay],
-  Commit: ['commit', GitCommitHorizontal],
-  Discussion: ['discussions', MessagesSquare],
+  Issue: ['issue', CircleIcon],
+  PullRequest: ['pull request', GitPullRequestIcon],
+  Release: ['releases', TagIcon],
+  CheckSuite: ['CI runs', PlayCircleIcon],
+  Commit: ['commit', GitCommitIcon],
+  Discussion: ['discussions', ChatsCircleIcon],
 }
-const kindOf = (kind: string) => KINDS[kind] ?? ['repository', Bell]
+const kindOf = (kind: string) => KINDS[kind] ?? ['repository', BellIcon]
 
 const REASONS: Record<string, string> = {
   assign: 'You were assigned',
@@ -97,7 +97,7 @@ export default function InboxPage() {
             disabled={saving || unread.length === 0}
             onClick={() => markRead()}
           >
-            <CheckCheck /> Mark all as read
+            <ChecksIcon /> Mark all as read
           </Button>
         }
       />
@@ -116,7 +116,7 @@ export default function InboxPage() {
       )}
       {notifications.data && (
         <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          <Tabs defaultValue="unread" className="rounded-xl bg-muted/30 p-2 ring-1 ring-foreground/10">
+          <Tabs defaultValue="unread" className="rounded-2xl bg-panel p-1 ring-1 ring-border">
             <TabsList variant="line" aria-label="Notifications" className="mb-1 px-2">
               {tabs.map(([value, label, items]) => (
                 <TabsTrigger key={value} value={value}>
@@ -138,13 +138,13 @@ export default function InboxPage() {
           {/* Pinned above the list on narrow screens, so it stays visible while scrolling. */}
           <aside
             aria-label="Notification details"
-            className="sticky top-2 z-10 order-first rounded-xl bg-card p-5 ring-1 ring-foreground/10 lg:top-6 lg:order-none"
+            className="sticky top-15 z-10 order-first rounded-2xl bg-card p-5 ring-1 ring-border lg:top-18 lg:order-none"
           >
             {selected ? (
               <Detail n={selected} saving={saving} onRead={() => markRead(selected.id)} />
             ) : (
               <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Inbox className="size-4" /> Select a notification to see its details.
+                <TrayIcon className="size-4" /> Select a notification to see its details.
               </p>
             )}
           </aside>
@@ -166,7 +166,7 @@ function Days({
 }) {
   const now = useNow(60_000)
   return (
-    <div className="overflow-hidden rounded-lg bg-card ring-1 ring-foreground/10">
+    <div className="overflow-hidden rounded-xl bg-card ring-1 ring-border">
       {groupByDay(items, (n) => n.updatedAt).map(([day, list]) => (
         <section key={day}>
           <h2 className="border-b bg-muted/40 px-4 py-2 text-xs font-medium text-muted-foreground">{day}</h2>
@@ -181,7 +181,7 @@ function Days({
                     onClick={() => onSelect(n.id)}
                     className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-pressed:bg-muted/60"
                   >
-                    <span className={cn('size-2 shrink-0 rounded-full', n.unread && 'bg-primary')}>
+                    <span className={cn('size-2 shrink-0 rounded-full', n.unread && 'bg-brand')}>
                       {n.unread && <span className="sr-only">Unread</span>}
                     </span>
                     <Icon className="size-4 shrink-0 text-muted-foreground" />
@@ -217,16 +217,16 @@ function Detail({ n, saving, onRead }: { n: Notification; saving: boolean; onRea
           {repoName(n.repo)}
         </a>
       </div>
-      <h2 className="text-lg font-semibold break-words">{n.title}</h2>
+      <h2 className="text-sm font-semibold break-words">{n.title}</h2>
       <p className="text-sm text-muted-foreground">
         {reasonOf(n.reason)} · {new Date(n.updatedAt).toLocaleString()}
       </p>
       <div className="flex flex-wrap gap-2">
         <a href={n.url} target="_blank" rel="noreferrer" className={buttonVariants({ size: 'sm' })}>
-          <ExternalLink /> Open {label} on GitHub
+          <ArrowSquareOutIcon /> Open {label} on GitHub
         </a>
         <Button variant="outline" size="sm" disabled={saving || !n.unread} onClick={onRead}>
-          <CheckCheck /> {n.unread ? 'Mark as read' : 'Read'}
+          <ChecksIcon /> {n.unread ? 'Mark as read' : 'Read'}
         </Button>
       </div>
     </div>

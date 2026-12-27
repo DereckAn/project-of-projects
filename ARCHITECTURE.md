@@ -116,7 +116,7 @@ Private repos can't use raw GitHub URLs from the browser, so the server fetches 
 | Metadata parsing | `serde` + `serde_yaml` on the front matter | The MDX body isn't needed. |
 | Cache | In-memory map with a TTL (~60 s) | Enough for a single-user local tool. |
 | MCP | `rmcp` (official Rust MCP SDK) | Same language and same `core` crate as the server. |
-| Frontend | React + Vite + TypeScript + Tailwind + TanStack Query, built with bun; components from shadcn/ui on the ui-sdk base (Nova preset, lucide icons), inset sidebar layout, dark mode only | More mature than the Rust options (Leptos, Dioxus) for cards, galleries, diff views and charts. shadcn components live in `web/src/components/ui/` and are edited like our own code. See Open questions. |
+| Frontend | React + Vite + TypeScript + Tailwind + TanStack Query, built with bun; components from shadcn/ui on the ui-sdk base (Nova preset), Phosphor icons, Instrument Sans and JetBrains Mono, inset sidebar layout, dark mode only. `web/src/index.css` holds the whole theme: colors, type scale and corners | More mature than the Rust options (Leptos, Dioxus) for cards, galleries, diff views and charts. shadcn components live in `web/src/components/ui/` and are edited like our own code. See Open questions. |
 | projects-cli | Stays TypeScript (Bun, published to npm) | It works and is published. A Rust rewrite is an open question. |
 
 ## Code layout (planned)
@@ -261,6 +261,7 @@ Suggested order: M0 → M1 → M2 → M3 → M7 → M6 → M5 → M4 → M8 → 
 | Date | Decision | Why | Issue |
 |---|---|---|---|
 | 2026-12-27 | Every page follows the [reference dashboard](https://nextjs-project-management-dashboard-kivo.shadcnadmin.com/) closely, down to sizes, spacing and colors, measured from its dark theme. Still our own code on shadcn/ui, none from the template | The owner wants that look, and small differences add up | #119 |
+| 2026-12-27 | Phosphor icons instead of lucide | The reference uses them, and every icon has a filled version for the active page | #121 |
 | 2026-12-27 | The dashboard stays always dark, with no light theme or theme switch in Settings | Confirmed by the owner; one theme to maintain | #121 |
 | 2026-12-27 | The dashboard will go online: visitors read-only and public projects only, the owner signs in with GitHub. Supersedes "Run locally only" of 2026-12-14; the host is open until #136 | The owner wants to open it from anywhere and show it to others | #135 |
 | 2026-12-25 | Initialize clones, pushes and opens a PR per request; the open PR on GitHub is the only record of it | Nothing to sync or clean up, and the link disappears by itself when the PR merges or closes | #25 |

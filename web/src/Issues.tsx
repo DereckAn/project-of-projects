@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Search } from 'lucide-react'
+import { MagnifyingGlassIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 
 import { AppShell, Notice, PageHeader, RefreshButton } from '@/components/app-shell'
@@ -54,7 +54,7 @@ export default function IssuesPage() {
       <Tabs
         value={tab}
         onValueChange={(value) => setTab(String(value))}
-        className="rounded-xl bg-muted/30 p-2 ring-1 ring-foreground/10"
+        className="rounded-2xl bg-panel p-1 ring-1 ring-border"
       >
         <div className="overflow-x-auto">
           <TabsList variant="line" aria-label="Issues" className="mb-1 px-2">
@@ -67,7 +67,7 @@ export default function IssuesPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2 px-2 pb-1">
           <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+            <MagnifyingGlassIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -105,7 +105,7 @@ export default function IssuesPage() {
           )}
           {shown.length > 0 && (
             <>
-              <ul className="divide-y overflow-hidden rounded-lg bg-card ring-1 ring-foreground/10">
+              <ul className="divide-y overflow-hidden rounded-xl bg-card ring-1 ring-border">
                 <IssueRows issues={shown} chips />
               </ul>
               <p className="px-2 pt-3 pb-1 text-xs text-muted-foreground" aria-live="polite">

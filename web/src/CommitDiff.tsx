@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { ExternalLink } from 'lucide-react'
+import { ArrowSquareOutIcon } from '@phosphor-icons/react'
 
 import { AppShell, Notice } from '@/components/app-shell'
 import { Badge } from '@/components/ui/badge'
@@ -35,9 +35,9 @@ type FileDiff = {
 }
 
 const STATUS_STYLE: Record<string, string> = {
-  added: 'bg-emerald-500/15 text-emerald-400',
-  removed: 'bg-red-500/15 text-red-400',
-  renamed: 'bg-sky-500/15 text-sky-400',
+  added: 'bg-emerald-400/15 text-emerald-300',
+  removed: 'bg-red-400/15 text-red-300',
+  renamed: 'bg-sky-400/15 text-sky-300',
 }
 
 export default function CommitDiffPage({ repo, sha }: { repo: string; sha: string }) {
@@ -83,7 +83,7 @@ function Diff({ diff }: { diff: CommitDiff }) {
   return (
     <>
       <header className="mb-6 border-b pb-4">
-        <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
         {body && (
           <pre className="mt-2 font-sans text-sm whitespace-pre-wrap text-muted-foreground">{body}</pre>
         )}
@@ -105,7 +105,7 @@ function Diff({ diff }: { diff: CommitDiff }) {
             rel="noreferrer"
             className={buttonVariants({ variant: 'outline', size: 'sm' })}
           >
-            View on GitHub <ExternalLink />
+            View on GitHub <ArrowSquareOutIcon />
           </a>
         </div>
       </header>

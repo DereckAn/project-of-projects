@@ -1,4 +1,4 @@
-import { CircleDot } from 'lucide-react'
+import { CircleIcon } from '@phosphor-icons/react'
 
 import { ProjectChip } from '@/components/app-shell'
 import { PeopleAvatars, PersonAvatar } from '@/components/person-avatar'
@@ -50,7 +50,7 @@ function IssueRow({
         </a>
       )}
       <span className="flex min-w-0 flex-[1_1_12rem] flex-wrap items-center gap-1.5">
-        <CircleDot className="size-4 shrink-0 text-emerald-400" />
+        <CircleIcon className="size-4 shrink-0 text-emerald-400" />
         <span className="w-12 shrink-0 font-mono text-xs text-muted-foreground">#{i.number}</span>
         <a href={issueHref(i.repo, i.number)} onClick={onOpen} className="hover:underline">
           {i.title}
