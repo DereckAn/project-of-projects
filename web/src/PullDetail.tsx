@@ -13,14 +13,14 @@ import {
 import { Activity, type TimelineItem } from '@/components/activity'
 import { AppShell, Notice, ProjectChip, RefreshButton } from '@/components/app-shell'
 import { type FileDiff, FileDiffs, Stat } from '@/components/file-diff'
-import { type Issue, LabelBadge } from '@/components/issue-row'
+import { type Issue } from '@/components/issue-row'
 import { type IssueLink, LinkedIssue } from '@/components/linked-issue'
 import { Markdown } from '@/components/markdown'
 import { PersonAvatar } from '@/components/person-avatar'
+import { type Milestone, PlanningRows, PropertiesPanel, PropertyRow } from '@/components/property'
 import { buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { dueDate } from '@/lib/calendar'
 import { repoName } from '@/lib/project'
 import { cn, timeAgo } from '@/lib/utils'
 
@@ -32,7 +32,7 @@ type PullDetail = Issue & {
   isDraft: boolean
   createdAt: string
   bodyHtml: string
-  milestone: { title: string; url: string; dueOn: string | null } | null
+  milestone: Milestone | null
   base: string
   head: string
   commits: number
@@ -243,68 +243,29 @@ const REVIEW_STATES: Record<string, [string, string]> = {
 
 function Properties({ p }: { p: PullDetail }) {
   return (
-    <aside aria-label="Properties" className="order-first rounded-2xl border bg-panel p-1 lg:sticky lg:top-17 lg:order-none">
-      <header className="flex items-center justify-between px-3 pt-1.5 pb-2">
-        <h2 className="text-sm font-semibold">Properties</h2>
-        <span className="font-mono text-xs text-muted-foreground">#{p.number}</span>
-      </header>
-      <dl className="flex flex-col gap-1 rounded-[14px] bg-card p-3 text-sm">
-        <Row name="Reviewers">
-          {p.reviewers.map((r) => {
-            const [label, color] = REVIEW_STATES[r.state] ?? [r.state, 'text-muted-foreground']
-            return (
-              <span key={r.login} className="flex w-full items-center gap-1.5">
-                <PersonAvatar login={r.login} avatarUrl={r.avatarUrl} className="size-[18px]!" />
-                <span className="truncate">{r.login}</span>
-                <span className={cn('ml-auto shrink-0 text-xs', color)}>{label}</span>
-              </span>
-            )
-          })}
-        </Row>
-        <Row name="Assignees">
-          {p.assignees.map((a) => (
-            <span key={a.login} className="flex items-center gap-1.5">
-              <PersonAvatar login={a.login} avatarUrl={a.avatarUrl} className="size-[18px]!" /> {a.login}
+    <PropertiesPanel number={p.number}>
+      <PropertyRow name="Reviewers">
+        {p.reviewers.map((r) => {
+          const [label, color] = REVIEW_STATES[r.state] ?? [r.state, 'text-muted-foreground']
+          return (
+            <span key={r.login} className="flex w-full items-center gap-1.5">
+              <PersonAvatar login={r.login} avatarUrl={r.avatarUrl} className="size-[18px]!" />
+              <span className="truncate">{r.login}</span>
+              <span className={cn('ml-auto shrink-0 text-xs', color)}>{label}</span>
             </span>
-          ))}
-        </Row>
-        <Row name="Labels">
-          {p.labels.map((l) => (
-            <LabelBadge key={l.name} label={l} />
-          ))}
-        </Row>
-        <Row name="Milestone">
-          {p.milestone && (
-            <a href={p.milestone.url} target="_blank" rel="noreferrer" className="hover:underline">
-              {p.milestone.title}
-              {p.milestone.dueOn && (
-                <span className="block text-xs text-muted-foreground">due {dueDate(p.milestone.dueOn)}</span>
-              )}
-            </a>
-          )}
-        </Row>
-        <Row name="Closes">
-          {p.closes.map((i) => (
-            <LinkedIssue key={i.url} link={i} />
-          ))}
-        </Row>
-        <Row name="Changes">
-          <Stat add={p.additions} del={p.deletions} />
-        </Row>
-      </dl>
-    </aside>
-  )
-}
-
-function Row({ name, children }: { name: string; children: React.ReactNode }) {
-  const empty = !children || (Array.isArray(children) && children.length === 0)
-  return (
-    <div className="flex min-h-9 gap-2 py-2">
-      <dt className="w-19 shrink-0 text-xs leading-5 text-muted-foreground">{name}</dt>
-      <dd className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-        {empty ? <span className="text-subtle">None</span> : children}
-      </dd>
-    </div>
+          )
+        })}
+      </PropertyRow>
+      <PlanningRows of={p} />
+      <PropertyRow name="Closes">
+        {p.closes.map((i) => (
+          <LinkedIssue key={i.url} link={i} />
+        ))}
+      </PropertyRow>
+      <PropertyRow name="Changes">
+        <Stat add={p.additions} del={p.deletions} />
+      </PropertyRow>
+    </PropertiesPanel>
   )
 }
 

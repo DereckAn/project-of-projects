@@ -37,11 +37,10 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from '@/components/ui/sidebar'
-import { getJson, refreshAll, useNotifications, useNow, useSyncedAt } from '@/api'
+import { getJson, refreshAll, useMe, useNotifications, useNow, useSyncedAt } from '@/api'
 import { projectCode, projectColor, repoName } from '@/lib/project'
 import { cn, timeAgo } from '@/lib/utils'
 
-type Viewer = { login: string; name: string | null; avatarUrl: string }
 type Project = { repo: string; added: string; pinned: boolean }
 type Idea = { repo: string }
 
@@ -118,7 +117,7 @@ export function RefreshButton() {
 
 function AppSidebar({ onSearch }: { onSearch: () => void }) {
   const path = window.location.pathname
-  const me = useQuery({ queryKey: ['me'], queryFn: () => getJson<Viewer>('/api/me') })
+  const me = useMe()
   const projects = useQuery({
     queryKey: ['projects'],
     queryFn: () => getJson<Project[]>('/api/projects'),

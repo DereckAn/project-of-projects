@@ -24,8 +24,8 @@ type Event =
 
 type ReviewComment = { path: string; line: number | null; bodyHtml: string; url: string }
 
-/** Comments and events of an issue or pull request, joined by a line. */
-export function Activity({ items }: { items: TimelineItem[] }) {
+/** Comments and events of an issue or pull request, joined by a line; `children` go below. */
+export function Activity({ items, children }: { items: TimelineItem[]; children?: React.ReactNode }) {
   const now = useNow(60_000)
   const comments = items.filter((t) => t.kind === 'comment' || t.kind === 'reviewed').length
   return (
@@ -46,6 +46,7 @@ export function Activity({ items }: { items: TimelineItem[] }) {
           </li>
         ))}
       </ol>
+      {children}
     </section>
   )
 }

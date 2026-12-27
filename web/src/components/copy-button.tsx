@@ -1,4 +1,4 @@
-import { CheckIcon, CopyIcon } from '@phosphor-icons/react'
+import { CheckIcon, CopyIcon, type Icon } from '@phosphor-icons/react'
 import { useState } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -7,17 +7,21 @@ import { Button } from '@/components/ui/button'
 export function CopyButton({
   text,
   label,
+  icon: Icon = CopyIcon,
+  size = 'sm',
   children,
 }: {
   text: string
   /** For screen readers, e.g. "Copy install command". */
   label: string
+  icon?: Icon
+  size?: 'sm' | 'default'
   children?: React.ReactNode
 }) {
   const [copied, setCopied] = useState(false)
   return (
     <Button
-      size="sm"
+      size={size}
       variant="ghost"
       title={text}
       aria-label={copied ? 'Copied' : label}
@@ -27,7 +31,7 @@ export function CopyButton({
         setTimeout(() => setCopied(false), 1500)
       }}
     >
-      {copied ? <CheckIcon /> : <CopyIcon />}
+      {copied ? <CheckIcon /> : <Icon />}
       {children && (copied ? 'Copied' : children)}
     </Button>
   )

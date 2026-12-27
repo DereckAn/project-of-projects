@@ -30,9 +30,10 @@ export function rememberList(hrefs: string[]) {
   sessionStorage.setItem(LIST_KEY, JSON.stringify(hrefs))
 }
 
-/** The issues before and after `href` in the list it was opened from, if any. */
-export function issueNeighbors(href: string): { previous?: string; next?: string } {
+/** Where `href` is in the list it was opened from, and the issues around it. Null if it isn't in one. */
+export function listPosition(href: string) {
   const list: string[] = JSON.parse(sessionStorage.getItem(LIST_KEY) ?? '[]')
   const at = list.indexOf(href)
-  return at < 0 ? {} : { previous: list[at - 1], next: list[at + 1] }
+  if (at < 0) return null
+  return { place: at + 1, total: list.length, previous: list[at - 1] as string | undefined, next: list[at + 1] as string | undefined }
 }
