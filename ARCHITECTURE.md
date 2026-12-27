@@ -41,7 +41,7 @@ Non-goals for now: multi-user, a database.
 │                        │     ├─ issues.rs  issue search across the selected projects, one issue in full, create, comment, close and reopen
 │                        │     ├─ board.rs   issues by GitHub Project status, change a status
 │                        │     ├─ calendar.rs milestones due, releases and merged PRs in a period
-│                        │     ├─ timeline.rs milestones and releases per selected project
+│                        │     ├─ timeline.rs milestones, releases and issues per selected project
 │                        │     ├─ releases.rs one project: releases with their files, GitHub Packages; create a release
 │                        │     ├─ modrinth.rs publishes a mod version to Modrinth, through `curl`
 │                        │     └─ notifications.rs GitHub notifications of the selected projects: list, mark read
@@ -79,7 +79,7 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 
 **Calendar (`/calendar`).** `GET /api/calendar?from=&to=` → a month of milestone due dates, releases and merged PRs, with a detail list for the chosen day. The browser sends the period and sorts entries into days in the user's time zone. Due dates are the exception: GitHub sends midnight UTC and means that calendar day, so only the date part is read (`web/src/lib/calendar.ts`).
 
-**Timeline (`/timeline`).** `GET /api/timeline` → every selected project's milestones and releases on one axis, by week, month or quarter. A milestone's bar runs from its creation to its due date; without one, to the day it was closed, or to today while it's open.
+**Timeline (`/timeline`).** `GET /api/timeline` → one bar per selected project with its share of closed issues, on an axis that scrolls sideways, by week, month or quarter. A project expands into its issues. GitHub issues have no start or due date, so a bar runs from the day the issue was opened to the day it closed; an open one ends at its milestone's due date, or today (dashed) without one. Milestones and releases are markers on the project's bar: a milestone sits on the day it closed, else its due date, else today. Statuses are read as on the Board.
 
 **Issue (`/projects/{owner}/{repo}/issues/{n}`).** One issue: body, sub-issues, activity, a properties panel, a comment box, and close / reopen. Bodies are HTML that GitHub already sanitized. Previous / next follow the list the issue was opened from, kept in the tab's `sessionStorage`.
 
@@ -169,7 +169,7 @@ pinned = true           # optional, shows first
 | `GET /api/board` | Open issues (up to 100 per project) and the last 10 closed ones of the selected projects, each with its status |
 | `PUT /api/projects/{owner}/{repo}/issues/{number}/status` `{status}` | Sets `todo`, `in-progress` or `done` on the project's board, and closes or reopens the issue to match |
 | `GET /api/calendar?from=&to=` | Milestones due, releases and merged PRs of the selected projects between two RFC 3339 times (last 50 milestones and releases per project) |
-| `GET /api/timeline` | Milestones (dates, state, open / closed issue counts) and releases per selected project, the last 50 of each |
+| `GET /api/timeline` | Per selected project: milestones (dates, state, open / closed issue counts) and releases, the last 50 of each; issues with status, dates, due date and assignees, the last updated 100 open and 100 closed; and how many issues there are in all |
 | `GET /api/ideas` | Open `idea` issues across the selected projects, newest first |
 | `GET /api/issues?filter=` | Open issues across the selected projects (ideas included), last updated first; `filter` is `all` (default), `assigned`, `created` or `mentions` |
 | `GET /api/notifications` | Unread GitHub notifications of the selected projects, newest first; `?all` includes read ones |
