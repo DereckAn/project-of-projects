@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, Lightbulb, Plus } from 'lucide-react'
+import { ArrowSquareOutIcon, LightbulbIcon, PlusIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 
 import { AppShell, Notice, PageHeader } from '@/components/app-shell'
@@ -55,7 +55,7 @@ export default function IdeasPage() {
         action={
           repos.length > 0 && (
             <Button onClick={() => setCreating(true)}>
-              <Plus /> New idea
+              <PlusIcon /> New idea
             </Button>
           )
         }
@@ -93,12 +93,12 @@ export default function IdeasPage() {
       {ideas.data?.length === 0 && projects.data && (
         <Card>
           <CardContent className="flex flex-col items-center gap-2 py-10 text-center">
-            <Lightbulb className="size-6 text-muted-foreground" />
+            <LightbulbIcon className="size-6 text-muted-foreground" />
             {repos.length > 0 ? (
               <>
                 <Notice>No ideas yet.</Notice>
                 <Button variant="outline" size="sm" onClick={() => setCreating(true)}>
-                  <Plus /> New idea
+                  <PlusIcon /> New idea
                 </Button>
               </>
             ) : (
@@ -113,8 +113,8 @@ export default function IdeasPage() {
         </Card>
       )}
       {ideas.data && ideas.data.length > 0 && (
-        <div className="rounded-xl bg-muted/30 p-2 ring-1 ring-foreground/10">
-          <div className="overflow-hidden rounded-lg bg-card ring-1 ring-foreground/10">
+        <div className="rounded-2xl bg-panel p-1 ring-1 ring-border">
+          <div className="overflow-hidden rounded-xl bg-card ring-1 ring-border">
             {[...byRepo].map(([repo, items]) => (
               <section key={repo}>
                 <h2 className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2 text-sm font-medium">
@@ -127,7 +127,7 @@ export default function IdeasPage() {
                 <ul className="divide-y border-b">
                   {items.map((i) => (
                     <li key={i.number} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-3 text-sm">
-                      <Lightbulb className="size-4 shrink-0 self-center text-amber-400" />
+                      <LightbulbIcon className="size-4 shrink-0 self-center text-amber-400" />
                       <span className="w-12 shrink-0 font-mono text-xs text-muted-foreground">#{i.number}</span>
                       <div className="min-w-0 flex-1">
                         <a href={issueHref(i.repo, i.number)} className="font-medium hover:underline">
@@ -182,7 +182,7 @@ function NewIdeaDialog({
             id="idea-project"
             value={repo}
             onChange={(e) => setRepo(e.target.value)}
-            className="h-8 min-w-0 rounded-lg border border-input bg-background px-2 text-sm"
+            className="h-8 min-w-0 field-select text-sm"
           >
             {repos.map((r) => (
               <option key={r} value={r}>
@@ -262,7 +262,7 @@ export function IdeaForm({ repo, onSaved }: { repo: string; onSaved?: (idea: New
             rel="noreferrer"
             className="inline-flex items-center gap-1 text-sm text-emerald-400 hover:underline"
           >
-            Saved as #{saved.number} <ExternalLink className="size-3.5" />
+            Saved as #{saved.number} <ArrowSquareOutIcon className="size-3.5" />
           </a>
         )}
         {error && <Notice tone="error">{error}</Notice>}

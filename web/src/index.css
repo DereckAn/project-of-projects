@@ -3,13 +3,15 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/geist";
+@import "@fontsource-variable/instrument-sans";
+@import "@fontsource-variable/jetbrains-mono";
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
     --font-heading: var(--font-sans);
-    --font-sans: 'Geist Variable', sans-serif;
+    --font-sans: 'Instrument Sans Variable', ui-sans-serif, system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -48,75 +50,72 @@
     --radius-2xl: calc(var(--radius) * 1.8);
     --radius-3xl: calc(var(--radius) * 2.2);
     --radius-4xl: calc(var(--radius) * 2.6);
+
+    /* Type scale of the reference design: 11, 13 and 22 px. */
+    --text-xs: 11px;
+    --text-xs--line-height: 16px;
+    --text-sm: 13px;
+    --text-sm--line-height: 20px;
+    --text-2xl: 22px;
+    --text-2xl--line-height: 30px;
+
+    /* Frame around a card, a shade lighter than the card itself. */
+    --color-panel: var(--panel);
+    --color-brand: var(--brand);
+    --color-subtle: var(--subtle);
+
+    /* The hues in use: 400 for dots, icons and chips, 300 for text on a tint. */
+    --color-violet-400: #8b7bf7;
+    --color-sky-400: #6f9cf2;
+    --color-orange-400: #f09c63;
+    --color-emerald-400: #4fc98f;
+    --color-emerald-300: #7fdcae;
+    --color-red-400: #f0726b;
+    --color-red-300: #f6a39e;
+    --color-rose-400: #ee7fa8;
+    --color-amber-400: #eebb5a;
+    --color-amber-300: #f2ca7d;
+    --color-indigo-400: #b98cf0;
+    --color-teal-400: #57c5c7;
 }
 
+/* Always dark. Measured from the reference design, see ARCHITECTURE.md. */
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
+    --background: #141416;
+    --foreground: #ececee;
+    --panel: #1b1b1e;
+    --card: #18181b;
+    --card-foreground: #ececee;
+    --popover: #1c1c1f;
+    --popover-foreground: #ececee;
+    --primary: #ececee;
+    --primary-foreground: #141416;
+    --brand: #8b7bf7;
+    --secondary: #26262a;
+    --secondary-foreground: #ececee;
+    --muted: #1f1f23;
+    --muted-foreground: #a0a0a8;
+    --subtle: #85858d;
+    --accent: #26262a;
+    --accent-foreground: #ececee;
+    --destructive: #f0726b;
+    --border: #27272b;
+    --input: #2a2a2e;
+    --ring: #9384f6;
+    --chart-1: #8b7bf7;
+    --chart-2: #5a4fb0;
+    --chart-3: #f09c63;
+    --chart-4: #4fc98f;
+    --chart-5: #6b6b73;
     --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
-}
-
-.dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
+    --sidebar: #0c0c0e;
+    --sidebar-foreground: #c4c4ca;
+    --sidebar-primary: #ececee;
+    --sidebar-primary-foreground: #141416;
+    --sidebar-accent: #1c1c1f;
+    --sidebar-accent-foreground: #ececee;
+    --sidebar-border: #27272b;
+    --sidebar-ring: #9384f6;
 }
 
 @layer base {
@@ -127,11 +126,20 @@
     @apply bg-background text-foreground;
     }
   html {
-    @apply font-sans;
+    @apply font-sans antialiased;
+    /* No bounce past the edges. */
+    overscroll-behavior: none;
     }
 }
 /* HTML that GitHub rendered from Markdown (READMEs, issue bodies and comments). */
 @layer components {
+  /* A native select that looks like the other fields. */
+  .field-select {
+    @apply appearance-none rounded-full border border-transparent bg-input/50 bg-no-repeat pr-7 pl-2.5;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256' fill='%23a0a0a8'%3E%3Cpath d='M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z'/%3E%3C/svg%3E");
+    background-position: right 0.6rem center;
+    background-size: 12px;
+  }
   .markdown {
     @apply text-sm leading-6 break-words;
   }

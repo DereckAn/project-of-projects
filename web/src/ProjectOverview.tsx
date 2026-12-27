@@ -40,7 +40,7 @@ type Milestone = {
 
 const date = (iso: string) => new Date(iso).toLocaleDateString()
 
-const CARD = 'rounded-lg bg-card p-5 ring-1 ring-foreground/10'
+const CARD = 'rounded-xl bg-card p-5 ring-1 ring-border'
 
 /** The project page's Overview tab: progress, milestones, README and repo properties. */
 export function ProjectOverview({ repo }: { repo: string }) {
@@ -100,7 +100,7 @@ function Bar({ closed, open }: { closed: number; open: number }) {
     <>
       <div aria-hidden className="h-1.5 overflow-hidden rounded-full bg-muted">
         <div
-          className={cn('h-full rounded-full', percent === 100 ? 'bg-emerald-400' : 'bg-sky-400')}
+          className={cn('h-full rounded-full', percent === 100 ? 'bg-emerald-400' : 'bg-brand')}
           style={{ width: `${percent}%` }}
         />
       </div>

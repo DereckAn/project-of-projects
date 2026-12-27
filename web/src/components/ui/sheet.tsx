@@ -5,7 +5,7 @@ import * as SheetPrimitive from "@ui-sdk/react/dialog"
 import { cn } from "cn"
 
 import { Button } from "@/components/ui/button"
-import { XIcon } from "lucide-react"
+import { XIcon } from "@phosphor-icons/react"
 
 function Sheet({
   ...props

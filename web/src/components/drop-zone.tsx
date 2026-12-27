@@ -1,4 +1,4 @@
-import { Upload } from 'lucide-react'
+import { UploadSimpleIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 
 import { cn } from '@/lib/utils'
@@ -34,7 +34,7 @@ export function DropZone({
         dragging && 'border-primary bg-muted/60 text-foreground',
       )}
     >
-      <Upload className="size-5" />
+      <UploadSimpleIcon className="size-5" />
       {children}
       <input
         type="file"

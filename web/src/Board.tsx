@@ -104,7 +104,7 @@ export default function BoardPage() {
                   setDragged(null)
                 }}
                 className={cn(
-                  'w-72 shrink-0 snap-start rounded-xl bg-muted/30 p-2 ring-1 ring-foreground/10 lg:w-auto lg:flex-1 lg:basis-0',
+                  'w-72 shrink-0 snap-start rounded-2xl bg-panel p-1 ring-1 ring-border lg:w-auto lg:flex-1 lg:basis-0',
                   dragged && dragged.status !== status && 'ring-primary/50',
                 )}
               >
@@ -168,7 +168,7 @@ function CardItem({
       }}
       onDragEnd={() => onDrag(null)}
       className={cn(
-        'flex cursor-grab flex-col gap-2 rounded-lg bg-card p-3 text-sm ring-1 ring-foreground/10 active:cursor-grabbing',
+        'flex cursor-grab flex-col gap-2 rounded-xl bg-card p-3 text-sm ring-1 ring-border active:cursor-grabbing',
         saving && 'opacity-60',
       )}
     >
@@ -195,7 +195,7 @@ function CardItem({
           value={c.status}
           disabled={saving}
           onChange={(e) => onMove(e.target.value as Status)}
-          className="h-7 rounded-md border border-input bg-input/30 px-1.5 text-xs text-muted-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="h-7 field-select text-xs text-muted-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
         >
           {COLUMNS.map(([status, name]) => (
             <option key={status} value={status} disabled={status === 'in-progress' && !c.hasBoard}>

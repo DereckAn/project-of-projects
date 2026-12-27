@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { FolderPlus, GitPullRequest, X } from 'lucide-react'
+import { FolderPlusIcon, GitPullRequestIcon, XIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 
 import { Notice } from '@/components/app-shell'
@@ -37,14 +37,14 @@ export function InitRepo({ repo, pr }: { repo: string; pr: string | null }) {
         title="Merge this pull request, then refresh, to select the repo"
         className={cn(buttonVariants({ size: 'sm', variant: 'outline' }))}
       >
-        <GitPullRequest className="text-emerald-400" /> Review PR
+        <GitPullRequestIcon className="text-emerald-400" /> Review PR
       </a>
     )
   }
   return (
     <>
       <Button size="sm" variant="outline" onClick={() => setOpen(true)} aria-label={`Initialize ${repoName(repo)}`}>
-        <FolderPlus /> Initialize
+        <FolderPlusIcon /> Initialize
       </Button>
       <InitDialog repo={repo} open={open} setOpen={setOpen} />
     </>
@@ -110,7 +110,7 @@ function InitDialog({ repo, open, setOpen }: { repo: string; open: boolean; setO
       <Input id={`init-${name}`} name={name} type={type} placeholder={placeholder} autoComplete="off" {...props} />
     </div>
   )
-  const select = 'h-8 min-w-0 rounded-lg border border-input bg-background px-2 text-sm'
+  const select = 'h-8 min-w-0 field-select text-sm'
 
   return (
     // Closing it mid-way wouldn't stop the server, so it stays open until there's an answer.
@@ -236,7 +236,7 @@ function Thumbnail({ file, onRemove }: { file: File; onRemove: () => void }) {
         src={url}
         alt={file.name}
         onLoad={() => URL.revokeObjectURL(url)}
-        className="size-16 rounded-md bg-muted object-cover ring-1 ring-foreground/10"
+        className="size-16 rounded-md bg-muted object-cover ring-1 ring-border"
       />
       <Button
         type="button"
@@ -246,7 +246,7 @@ function Thumbnail({ file, onRemove }: { file: File; onRemove: () => void }) {
         onClick={onRemove}
         className="absolute -top-1.5 -right-1.5 rounded-full"
       >
-        <X />
+        <XIcon />
       </Button>
     </li>
   )

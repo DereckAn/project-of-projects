@@ -1,20 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Archive,
-  ChevronDown,
-  CircleCheck,
-  CircleDot,
-  CircleDashed,
-  Download,
-  FolderGit2,
-  LayoutGrid,
-  List,
-  Lock,
-  Package,
-  Search,
-  Star,
-  Tag,
-} from 'lucide-react'
+  ArchiveIcon,
+  CaretDownIcon,
+  CheckCircleIcon,
+  CircleDashedIcon,
+  DownloadSimpleIcon,
+  FolderIcon,
+  ListIcon,
+  LockIcon,
+  MagnifyingGlassIcon,
+  PackageIcon,
+  CircleIcon,
+  SquaresFourIcon,
+  StarIcon,
+  TagIcon,
+} from '@phosphor-icons/react'
 import { useState } from 'react'
 
 import { AppShell, Notice, PageHeader, ProjectChip, RefreshButton, StatCard } from '@/components/app-shell'
@@ -109,19 +109,19 @@ export default function Catalog() {
   const groups: [string, React.ReactNode, Repo[]][] =
     groupBy === 'status'
       ? [
-          ['In progress', icon(CircleDot, 'text-amber-400'), ordered.filter((r) => r.status === 'in-progress')],
-          ['Active', icon(CircleCheck, 'text-emerald-400'), ordered.filter((r) => r.status === 'active')],
-          ['Archived', icon(Archive, 'text-muted-foreground'), ordered.filter((r) => r.status === 'archived')],
-          ['Not initialized', icon(CircleDashed, 'text-muted-foreground'), ordered.filter((r) => !r.initialized)],
+          ['In progress', icon(CircleIcon, 'text-amber-400'), ordered.filter((r) => r.status === 'in-progress')],
+          ['Active', icon(CheckCircleIcon, 'text-emerald-400'), ordered.filter((r) => r.status === 'active')],
+          ['Archived', icon(ArchiveIcon, 'text-muted-foreground'), ordered.filter((r) => r.status === 'archived')],
+          ['Not initialized', icon(CircleDashedIcon, 'text-muted-foreground'), ordered.filter((r) => !r.initialized)],
         ]
       : [
-          ['Selected', icon(Star, 'text-amber-400'), ordered.filter((r) => selected.has(r.nameWithOwner))],
+          ['Selected', icon(StarIcon, 'text-amber-400'), ordered.filter((r) => selected.has(r.nameWithOwner))],
           [
             'Initialized',
-            icon(CircleCheck, 'text-emerald-400'),
+            icon(CheckCircleIcon, 'text-emerald-400'),
             ordered.filter((r) => r.initialized && !selected.has(r.nameWithOwner)),
           ],
-          ['Not initialized', icon(CircleDashed, 'text-muted-foreground'), ordered.filter((r) => !r.initialized)],
+          ['Not initialized', icon(CircleDashedIcon, 'text-muted-foreground'), ordered.filter((r) => !r.initialized)],
         ]
   const error = repos.error ?? projects.error
   const loading = repos.isPending || projects.isPending
@@ -141,26 +141,26 @@ export default function Catalog() {
       />
 
       <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard icon={FolderGit2} label="Repos" value={loading ? '–' : all.length} hint="you own" />
-        <StatCard icon={Star} label="Selected" value={loading ? '–' : counts.selected} hint="in the dashboard" />
+        <StatCard icon={FolderIcon} label="Repos" value={loading ? '–' : all.length} hint="you own" />
+        <StatCard icon={StarIcon} label="Selected" value={loading ? '–' : counts.selected} hint="in the dashboard" />
         <StatCard
-          icon={CircleCheck}
+          icon={CheckCircleIcon}
           label="Initialized"
           value={loading ? '–' : all.length - counts.uninitialized}
           hint="have metadata"
         />
         <StatCard
-          icon={Lock}
+          icon={LockIcon}
           label="Private"
           value={loading ? '–' : all.filter((r) => r.isPrivate).length}
           hint="need the image proxy"
         />
       </div>
 
-      <div className="rounded-xl bg-muted/30 p-2 ring-1 ring-foreground/10">
+      <div className="rounded-2xl bg-panel p-1 ring-1 ring-border">
         <div className="flex flex-wrap items-center gap-2 p-2">
           <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+            <MagnifyingGlassIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -169,7 +169,7 @@ export default function Catalog() {
               className="pl-8"
             />
           </div>
-          <div className="flex gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Filter repos">
+          <div className="flex rounded-xl bg-input p-0.5 [&>button]:rounded-lg" role="group" aria-label="Filter repos">
             {FILTERS.map(([key, label]) => (
               <Button
                 key={key}
@@ -177,14 +177,14 @@ export default function Catalog() {
                 variant="ghost"
                 aria-pressed={filter === key}
                 onClick={() => setFilter(key)}
-                className={cn(filter === key && 'bg-background shadow-sm')}
+                className={cn(filter === key && 'bg-card text-foreground hover:bg-card')}
               >
                 {label}
                 <span className="text-muted-foreground tabular-nums">{counts[key]}</span>
               </Button>
             ))}
           </div>
-          <div className="flex items-center gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Group by">
+          <div className="flex items-center rounded-xl bg-input p-0.5 [&>button]:rounded-lg" role="group" aria-label="Group by">
             <span className="px-2 text-xs text-muted-foreground">Group</span>
             {(
               [
@@ -198,17 +198,17 @@ export default function Catalog() {
                 variant="ghost"
                 aria-pressed={groupBy === key}
                 onClick={() => setGroupBy(key)}
-                className={cn(groupBy === key && 'bg-background shadow-sm')}
+                className={cn(groupBy === key && 'bg-card text-foreground hover:bg-card')}
               >
                 {label}
               </Button>
             ))}
           </div>
-          <div className="ml-auto flex gap-1 rounded-lg bg-muted p-1" role="group" aria-label="View">
+          <div className="ml-auto flex rounded-xl bg-input p-0.5 [&>button]:rounded-lg" role="group" aria-label="View">
             {(
               [
-                ['list', 'List', List],
-                ['grid', 'Grid', LayoutGrid],
+                ['list', 'List', ListIcon],
+                ['grid', 'Grid', SquaresFourIcon],
               ] as const
             ).map(([key, label, Icon]) => (
               <Button
@@ -217,7 +217,7 @@ export default function Catalog() {
                 variant="ghost"
                 aria-pressed={view === key}
                 onClick={() => setView(key)}
-                className={cn(view === key && 'bg-background shadow-sm')}
+                className={cn(view === key && 'bg-card text-foreground hover:bg-card')}
               >
                 <Icon /> {label}
               </Button>
@@ -243,7 +243,7 @@ export default function Catalog() {
           </div>
         )}
         {!loading && !error && shown.length > 0 && view === 'list' && (
-          <div className="overflow-hidden rounded-lg bg-card ring-1 ring-foreground/10">
+          <div className="overflow-hidden rounded-xl bg-card ring-1 ring-border">
             <div className="hidden grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_6rem_7rem] gap-4 border-b px-4 py-2.5 text-xs text-muted-foreground lg:grid">
               <span>Name</span>
               <span>Progress</span>
@@ -301,7 +301,7 @@ function Group({
   return (
     <details open className="group/section">
       <summary className="flex cursor-pointer list-none items-center gap-2 border-b bg-muted/40 px-4 py-2 text-sm font-medium">
-        <ChevronDown className="size-4 text-muted-foreground transition-transform group-not-open/section:-rotate-90" />
+        <CaretDownIcon className="size-4 text-muted-foreground transition-transform group-not-open/section:-rotate-90" />
         {icon}
         {label}
         <span className="text-muted-foreground tabular-nums">{count}</span>
@@ -328,7 +328,7 @@ function PinButton({ repo, pinned }: { repo: string; pinned: boolean }) {
       disabled={pin.isPending}
       onClick={() => pin.mutate()}
     >
-      <Star className={cn(pinned ? 'fill-amber-400 text-amber-400' : 'text-muted-foreground')} />
+      <StarIcon weight={pinned ? 'fill' : 'regular'} className={cn(pinned ? 'text-amber-400' : 'text-muted-foreground')} />
     </Button>
   )
 }
@@ -368,7 +368,7 @@ function Progress({ repo }: { repo: Repo }) {
           strokeLinecap="round"
           strokeDasharray={c}
           strokeDashoffset={c * (1 - pct / 100)}
-          className={pct === 100 ? 'stroke-emerald-400' : 'stroke-sky-400'}
+          className={pct === 100 ? 'stroke-emerald-400' : 'stroke-brand'}
         />
       </svg>
       {pct}%
@@ -377,11 +377,11 @@ function Progress({ repo }: { repo: Repo }) {
 }
 
 const HEALTH: Record<string, [string, string]> = {
-  SUCCESS: ['Passing', 'bg-emerald-500/15 text-emerald-400'],
-  FAILURE: ['Failing', 'bg-red-500/15 text-red-400'],
-  ERROR: ['Failing', 'bg-red-500/15 text-red-400'],
-  PENDING: ['Running', 'bg-amber-500/15 text-amber-400'],
-  EXPECTED: ['Waiting', 'bg-amber-500/15 text-amber-400'],
+  SUCCESS: ['Passing', 'bg-emerald-400/15 text-emerald-300'],
+  FAILURE: ['Failing', 'bg-red-400/15 text-red-300'],
+  ERROR: ['Failing', 'bg-red-400/15 text-red-300'],
+  PENDING: ['Running', 'bg-amber-400/15 text-amber-300'],
+  EXPECTED: ['Waiting', 'bg-amber-400/15 text-amber-300'],
 }
 
 /** CI on the default branch's last commit. */
@@ -406,8 +406,8 @@ function PublishedBadges({ repo }: { repo: Repo }) {
           title={`Latest release ${latest.tagName}, downloaded ${latest.downloadCount.toLocaleString()} times`}
           className={cn(badgeVariants({ variant: 'outline' }), 'max-w-56')}
         >
-          <Tag /> <span className="truncate">{latest.tagName}</span>
-          <Download className="ml-1 text-muted-foreground" />
+          <TagIcon /> <span className="truncate">{latest.tagName}</span>
+          <DownloadSimpleIcon className="ml-1 text-muted-foreground" />
           <span className="tabular-nums">{latest.downloadCount.toLocaleString()}</span>
         </a>
       )}
@@ -418,7 +418,7 @@ function PublishedBadges({ repo }: { repo: Repo }) {
           title={`Publishes ${type} packages`}
           className={cn(badgeVariants({ variant: 'outline' }))}
         >
-          <Package /> {type}
+          <PackageIcon /> {type}
         </a>
       ))}
     </>
@@ -427,7 +427,7 @@ function PublishedBadges({ repo }: { repo: Repo }) {
 
 function StatusBadge({ initialized }: { initialized: boolean }) {
   return initialized ? (
-    <Badge className="bg-emerald-500/15 text-emerald-400">
+    <Badge className="bg-emerald-400/15 text-emerald-300">
       <span className="size-1.5 rounded-full bg-emerald-400" /> Initialized
     </Badge>
   ) : (
@@ -457,7 +457,7 @@ function RepoRow({ repo, selected, pinned }: { repo: Repo; selected: boolean; pi
             <PublishedBadges repo={repo} />
           </div>
           <p className="flex items-center gap-1 truncate text-xs text-muted-foreground">
-            {repo.isPrivate && <Lock className="size-3 shrink-0" aria-label="Private" />}
+            {repo.isPrivate && <LockIcon className="size-3 shrink-0" aria-label="Private" />}
             <span className="truncate">{repo.description ?? 'No description'}</span>
           </p>
         </div>
@@ -509,7 +509,7 @@ function RepoCard({ repo, selected, pinned }: { repo: Repo; selected: boolean; p
             />
           ) : (
             <div className="flex h-full items-center justify-center">
-              <ProjectChip repo={repo.nameWithOwner} className="h-12 w-16 text-base" />
+              <ProjectChip repo={repo.nameWithOwner} className="size-12 text-sm" />
             </div>
           )}
         </div>
@@ -538,7 +538,7 @@ function RepoCard({ repo, selected, pinned }: { repo: Repo; selected: boolean; p
             {repo.isPrivate && (
               <>
                 {' · '}
-                <Lock className="size-3" /> private
+                <LockIcon className="size-3" /> private
               </>
             )}
           </p>

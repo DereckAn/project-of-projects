@@ -1,5 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, Download, ExternalLink, Package as PackageIcon, Plus } from 'lucide-react'
+import {
+  ArrowSquareOutIcon,
+  CaretDownIcon,
+  DownloadSimpleIcon,
+  PackageIcon,
+  PlusIcon,
+} from '@phosphor-icons/react'
 import { useState } from 'react'
 
 import { Notice } from '@/components/app-shell'
@@ -89,7 +95,7 @@ export function ProjectReleases({ repo }: { repo: string }) {
     <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-3">
         <Button size="sm" className="self-end" onClick={() => setCreating(true)}>
-          <Plus /> New release
+          <PlusIcon /> New release
         </Button>
         <NewReleaseDialog
           key={formKey}
@@ -109,7 +115,7 @@ export function ProjectReleases({ repo }: { repo: string }) {
           <p className="text-sm text-muted-foreground">No releases yet.</p>
         ) : (
           <>
-            <div className="divide-y overflow-hidden rounded-lg bg-card ring-1 ring-foreground/10">
+            <div className="divide-y overflow-hidden rounded-xl bg-card ring-1 ring-border">
               {releases.map((r, i) => (
                 // Drafts can share a tag, but every release has its own page.
                 <ReleaseItem key={r.url} r={r} open={i === 0} />
@@ -127,7 +133,7 @@ export function ProjectReleases({ repo }: { repo: string }) {
           <p className="text-sm text-muted-foreground">No packages linked to this repo.</p>
         )}
         {packages && packages.length > 0 && (
-          <ul className="divide-y overflow-hidden rounded-lg bg-card ring-1 ring-foreground/10">
+          <ul className="divide-y overflow-hidden rounded-xl bg-card ring-1 ring-border">
             {packages.map((p) => (
               <PackageItem key={`${p.packageType}/${p.name}`} p={p} repo={repo} />
             ))}
@@ -143,7 +149,7 @@ function ReleaseItem({ r, open }: { r: Release; open: boolean }) {
   return (
     <details open={open} className="group/release">
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-sm">
-        <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-not-open/release:-rotate-90" />
+        <CaretDownIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-not-open/release:-rotate-90" />
         <span className="min-w-0 font-medium break-words">{r.name || r.tagName}</span>
         {r.name && r.name !== r.tagName && (
           <code className="font-mono text-xs text-muted-foreground">{r.tagName}</code>
@@ -165,7 +171,7 @@ function ReleaseItem({ r, open }: { r: Release; open: boolean }) {
                 title={`Download ${a.name}`}
                 className="flex w-full min-w-0 items-center gap-2 hover:underline sm:w-auto sm:flex-1"
               >
-                <Download className="size-4 shrink-0 text-muted-foreground" />
+                <DownloadSimpleIcon className="size-4 shrink-0 text-muted-foreground" />
                 <span className="min-w-0 break-all">{a.name}</span>
               </a>
               <span className="pl-6 text-xs text-muted-foreground tabular-nums sm:pl-0 sm:text-right">
@@ -218,7 +224,7 @@ function GitHubLink({ href, children }: { href: string; children: React.ReactNod
       rel="noreferrer"
       className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
     >
-      {children} <ExternalLink className="size-3.5" />
+      {children} <ArrowSquareOutIcon className="size-3.5" />
     </a>
   )
 }

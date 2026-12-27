@@ -1,5 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, CircleCheck, CircleDot, ExternalLink } from 'lucide-react'
+import {
+  ArrowSquareOutIcon,
+  CaretLeftIcon,
+  CaretRightIcon,
+  CheckCircleIcon,
+  CircleIcon,
+} from '@phosphor-icons/react'
 import { useState } from 'react'
 
 import { AppShell, Notice, RefreshButton } from '@/components/app-shell'
@@ -71,8 +77,8 @@ export default function IssueDetailPage({ repo, number }: { repo: string; number
         <>
           {(previous || next) && (
             <nav aria-label="Issues in this list" className="flex gap-1">
-              <Neighbor href={previous} label="Previous issue" icon={ChevronLeft} />
-              <Neighbor href={next} label="Next issue" icon={ChevronRight} />
+              <Neighbor href={previous} label="Previous issue" icon={CaretLeftIcon} />
+              <Neighbor href={next} label="Next issue" icon={CaretRightIcon} />
             </nav>
           )}
           <RefreshButton />
@@ -133,13 +139,13 @@ function Detail({ repo, i }: { repo: string; i: IssueDetail }) {
             rel="noreferrer"
             className="inline-flex items-center gap-1 hover:text-foreground"
           >
-            Open on GitHub <ExternalLink className="size-3.5" />
+            Open on GitHub <ArrowSquareOutIcon className="size-3.5" />
           </a>
         </div>
       </div>
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_16rem]">
         <div className="flex min-w-0 flex-col gap-6">
-          <section aria-label="Description" className="rounded-xl bg-card p-5 ring-1 ring-foreground/10">
+          <section aria-label="Description" className="rounded-2xl bg-card p-5 ring-1 ring-border">
             {i.bodyHtml ? (
               <Markdown html={i.bodyHtml} />
             ) : (
@@ -154,7 +160,7 @@ function Detail({ repo, i }: { repo: string; i: IssueDetail }) {
                   {done} of {i.subIssues.length} done
                 </span>
               </h2>
-              <ul className="divide-y overflow-hidden rounded-lg bg-card ring-1 ring-foreground/10">
+              <ul className="divide-y overflow-hidden rounded-xl bg-card ring-1 ring-border">
                 {i.subIssues.map((s) => (
                   <li key={s.url} className="px-4 py-2.5 text-sm">
                     <LinkedIssue link={s} />
@@ -178,7 +184,7 @@ function Detail({ repo, i }: { repo: string; i: IssueDetail }) {
         </div>
         <aside
           aria-label="Properties"
-          className="order-first rounded-xl bg-card p-5 ring-1 ring-foreground/10 lg:order-none"
+          className="order-first rounded-2xl bg-card p-5 ring-1 ring-border lg:order-none"
         >
           <dl className="grid grid-cols-2 gap-4 text-sm lg:grid-cols-1">
             <Property name="Assignees">
@@ -225,9 +231,9 @@ function Detail({ repo, i }: { repo: string; i: IssueDetail }) {
 
 function StateIcon({ state }: { state: 'OPEN' | 'CLOSED' }) {
   return state === 'OPEN' ? (
-    <CircleDot className="size-4 shrink-0 text-emerald-400" aria-label="Open" />
+    <CircleIcon className="size-4 shrink-0 text-emerald-400" aria-label="Open" />
   ) : (
-    <CircleCheck className="size-4 shrink-0 text-violet-400" aria-label="Closed" />
+    <CheckCircleIcon className="size-4 shrink-0 text-violet-400" aria-label="Closed" />
   )
 }
 
@@ -236,7 +242,7 @@ function StateBadge({ state, reason }: { state: 'OPEN' | 'CLOSED'; reason: strin
     <span
       className={cn(
         'rounded-full px-2.5 py-0.5 text-xs font-medium',
-        state === 'OPEN' ? 'bg-emerald-500/15 text-emerald-400' : 'bg-violet-500/15 text-violet-300',
+        state === 'OPEN' ? 'bg-emerald-400/15 text-emerald-300' : 'bg-violet-500/15 text-violet-300',
       )}
     >
       {state === 'OPEN' ? 'Open' : `Closed${closedAs(reason)}`}
@@ -272,7 +278,7 @@ function TimelineEntry({ t, now }: { t: TimelineItem; now: number }) {
 
   if (t.kind === 'comment') {
     return (
-      <article className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
+      <article className="overflow-hidden rounded-2xl bg-card ring-1 ring-border">
         <header className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
           {avatar}
           <span className="font-medium text-foreground">{actor}</span>

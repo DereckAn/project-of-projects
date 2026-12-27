@@ -1,5 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
-import { CircleDot, ExternalLink, GitPullRequest, Lightbulb, Lock, Plus, Tag } from 'lucide-react'
+import {
+  ArrowSquareOutIcon,
+  GitPullRequestIcon,
+  LightbulbIcon,
+  LockIcon,
+  PlusIcon,
+  CircleIcon,
+  TagIcon,
+} from '@phosphor-icons/react'
 import { useState } from 'react'
 
 import { AppShell, Notice, ProjectChip, RefreshButton, StatCard } from '@/components/app-shell'
@@ -97,7 +105,7 @@ export default function ProjectPage({ repo }: { repo: string }) {
       actions={
         <>
           <Button size="sm" onClick={() => setCreating(true)}>
-            <Plus /> New issue
+            <PlusIcon /> New issue
           </Button>
           <RefreshButton />
         </>
@@ -137,12 +145,12 @@ function Body({ a }: { a: Activity }) {
       <header className="mb-6 flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-3">
           <ProjectChip repo={a.nameWithOwner} className="h-10 w-12 text-xs" />
-          <h1 className="text-3xl font-semibold tracking-tight">{m?.title ?? repoName(a.nameWithOwner)}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{m?.title ?? repoName(a.nameWithOwner)}</h1>
           {m && <Badge variant="secondary">{m.status}</Badge>}
           {m && <Badge variant="outline">{m.type}</Badge>}
           {a.isPrivate && (
             <Badge variant="outline">
-              <Lock /> private
+              <LockIcon /> private
             </Badge>
           )}
         </div>
@@ -165,18 +173,18 @@ function Body({ a }: { a: Activity }) {
       </header>
 
       <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard icon={Lightbulb} label="Ideas" value={a.openIdeaCount} hint="open" />
-        <StatCard icon={CircleDot} label="Issues" value={a.openIssueCount - a.openIdeaCount} hint="open, without ideas" />
-        <StatCard icon={GitPullRequest} label="Pull requests" value={a.openPullRequestCount} hint="open" />
+        <StatCard icon={LightbulbIcon} label="Ideas" value={a.openIdeaCount} hint="open" />
+        <StatCard icon={CircleIcon} label="Issues" value={a.openIssueCount - a.openIdeaCount} hint="open, without ideas" />
+        <StatCard icon={GitPullRequestIcon} label="Pull requests" value={a.openPullRequestCount} hint="open" />
         <StatCard
-          icon={Tag}
+          icon={TagIcon}
           label="Releases"
           value={a.releaseCount}
           hint={a.releases[0] ? `latest ${a.releases[0].tagName}` : 'none yet'}
         />
       </div>
 
-      <Tabs defaultValue={new URLSearchParams(window.location.search).get('tab') ?? 'overview'} className="rounded-xl bg-muted/30 p-2 ring-1 ring-foreground/10">
+      <Tabs defaultValue={new URLSearchParams(window.location.search).get('tab') ?? 'overview'} className="rounded-2xl bg-panel p-1 ring-1 ring-border">
         <div className="overflow-x-auto">
           <TabsList variant="line" aria-label="Project activity" className="mb-1 px-2">
             {tabs.map(([value, label, count]) => (
@@ -219,7 +227,7 @@ function Body({ a }: { a: Activity }) {
 function ExternalButton({ href, children }: { href: string; children: React.ReactNode }) {
   return (
     <a href={href} target="_blank" rel="noreferrer" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-      {children} <ExternalLink />
+      {children} <ArrowSquareOutIcon />
     </a>
   )
 }
@@ -304,10 +312,10 @@ function IssueList({
 }
 
 const CHECK_STYLE: Record<string, string> = {
-  SUCCESS: 'bg-emerald-500/15 text-emerald-400',
-  FAILURE: 'bg-red-500/15 text-red-400',
-  ERROR: 'bg-red-500/15 text-red-400',
-  PENDING: 'bg-amber-500/15 text-amber-400',
+  SUCCESS: 'bg-emerald-400/15 text-emerald-300',
+  FAILURE: 'bg-red-400/15 text-red-300',
+  ERROR: 'bg-red-400/15 text-red-300',
+  PENDING: 'bg-amber-400/15 text-amber-300',
 }
 
 function PullRequests({ a }: { a: Activity }) {
@@ -322,7 +330,7 @@ function PullRequests({ a }: { a: Activity }) {
       {a.pullRequests.map((p) => (
         <Row key={p.number}>
           <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-            <GitPullRequest className="size-4 shrink-0 text-emerald-400" />
+            <GitPullRequestIcon className="size-4 shrink-0 text-emerald-400" />
             <span className="w-12 shrink-0 font-mono text-xs text-muted-foreground">#{p.number}</span>
             <External href={p.url}>{p.title}</External>
             {p.isDraft && <Badge variant="outline">draft</Badge>}
@@ -359,13 +367,13 @@ function Images({ a }: { a: Activity }) {
           <ol className="relative ml-2 border-l">
             {a.progress.map((p) => (
               <li key={p.path} className="mb-6 ml-6">
-                <span className="absolute -left-1.5 mt-1.5 size-3 rounded-full border-2 border-background bg-primary" />
+                <span className="absolute -left-1.5 mt-1.5 size-3 rounded-full border-2 border-card bg-brand" />
                 <p className="text-sm">
                   <time className="font-mono text-muted-foreground">{p.date}</time>{' '}
                   <span className="font-medium">{p.title}</span>
                 </p>
                 <a href={img(a, p.path)} target="_blank" rel="noreferrer">
-                  <img src={img(a, p.path)} alt={p.title} loading="lazy" className="mt-2 max-h-80 rounded-lg ring-1 ring-foreground/10" />
+                  <img src={img(a, p.path)} alt={p.title} loading="lazy" className="mt-2 max-h-80 rounded-lg ring-1 ring-border" />
                 </a>
               </li>
             ))}
@@ -383,7 +391,7 @@ function Images({ a }: { a: Activity }) {
                     src={img(a, path)}
                     alt={path.split('/').pop()}
                     loading="lazy"
-                    className="aspect-video w-full rounded-lg bg-muted object-cover ring-1 ring-foreground/10 transition hover:ring-foreground/30"
+                    className="aspect-video w-full rounded-lg bg-muted object-cover ring-1 ring-border transition hover:ring-foreground/30"
                   />
                 </a>
               </li>
@@ -416,7 +424,7 @@ function List({
       <p className="text-sm text-muted-foreground">
         {shown !== undefined && total !== undefined && shown < total && `Showing ${shown} of ${total}. `}
         <a href={more} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-foreground">
-          {moreLabel} <ExternalLink className="size-3.5" />
+          {moreLabel} <ArrowSquareOutIcon className="size-3.5" />
         </a>
       </p>
     </div>

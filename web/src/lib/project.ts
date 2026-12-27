@@ -10,14 +10,14 @@ export function projectCode(repo: string): string {
 
 // Full class names so Tailwind sees them.
 const COLORS = [
-  { dot: 'bg-violet-400', chip: 'bg-violet-500/15 text-violet-300' },
-  { dot: 'bg-sky-400', chip: 'bg-sky-500/15 text-sky-300' },
-  { dot: 'bg-orange-400', chip: 'bg-orange-500/15 text-orange-300' },
-  { dot: 'bg-emerald-400', chip: 'bg-emerald-500/15 text-emerald-300' },
-  { dot: 'bg-rose-400', chip: 'bg-rose-500/15 text-rose-300' },
-  { dot: 'bg-amber-400', chip: 'bg-amber-500/15 text-amber-300' },
-  { dot: 'bg-indigo-400', chip: 'bg-indigo-500/15 text-indigo-300' },
-  { dot: 'bg-teal-400', chip: 'bg-teal-500/15 text-teal-300' },
+  { dot: 'bg-violet-400', chip: 'bg-violet-400/20 text-violet-400' },
+  { dot: 'bg-sky-400', chip: 'bg-sky-400/20 text-sky-400' },
+  { dot: 'bg-orange-400', chip: 'bg-orange-400/20 text-orange-400' },
+  { dot: 'bg-emerald-400', chip: 'bg-emerald-400/20 text-emerald-400' },
+  { dot: 'bg-rose-400', chip: 'bg-rose-400/20 text-rose-400' },
+  { dot: 'bg-amber-400', chip: 'bg-amber-400/20 text-amber-400' },
+  { dot: 'bg-indigo-400', chip: 'bg-indigo-400/20 text-indigo-400' },
+  { dot: 'bg-teal-400', chip: 'bg-teal-400/20 text-teal-400' },
 ]
 
 /** A stable color per repo name. */

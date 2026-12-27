@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, Flag, GitMerge, Tag } from 'lucide-react'
+import { CaretLeftIcon, CaretRightIcon, FlagIcon, GitMergeIcon, TagIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 
 import { AppShell, Notice, PageHeader, ProjectChip, RefreshButton } from '@/components/app-shell'
@@ -21,9 +21,9 @@ type Entry = {
 }
 
 const KINDS = [
-  { kind: 'due', label: 'Milestones due', icon: Flag, dot: 'bg-amber-400', text: 'text-amber-400' },
-  { kind: 'release', label: 'Releases', icon: Tag, dot: 'bg-emerald-400', text: 'text-emerald-400' },
-  { kind: 'merged', label: 'Merged pull requests', icon: GitMerge, dot: 'bg-violet-400', text: 'text-violet-400' },
+  { kind: 'due', label: 'Milestones due', icon: FlagIcon, dot: 'bg-amber-400', text: 'text-amber-400' },
+  { kind: 'release', label: 'Releases', icon: TagIcon, dot: 'bg-emerald-400', text: 'text-emerald-400' },
+  { kind: 'merged', label: 'Merged pull requests', icon: GitMergeIcon, dot: 'bg-violet-400', text: 'text-violet-400' },
 ] as const
 const dotOf = (e: Entry) => KINDS.find((k) => k.kind === e.kind)!.dot
 
@@ -69,20 +69,20 @@ export default function CalendarPage() {
         </div>
       )}
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
-        <section aria-label="Month" className="rounded-xl bg-muted/30 p-2 ring-1 ring-foreground/10">
+        <section aria-label="Month" className="rounded-2xl bg-panel p-1 ring-1 ring-border">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-2 pt-1 pb-3">
-            <h2 className="text-lg font-semibold" aria-live="polite">
+            <h2 className="text-sm font-semibold" aria-live="polite">
               {month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
             </h2>
             <div className="flex items-center gap-1">
               <Button variant="outline" size="sm" aria-label="Previous month" onClick={() => changeMonth(-1)}>
-                <ChevronLeft />
+                <CaretLeftIcon />
               </Button>
               <Button variant="outline" size="sm" onClick={() => show(new Date())}>
                 Today
               </Button>
               <Button variant="outline" size="sm" aria-label="Next month" onClick={() => changeMonth(1)}>
-                <ChevronRight />
+                <CaretRightIcon />
               </Button>
             </div>
             <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground sm:ml-auto">
@@ -104,7 +104,7 @@ export default function CalendarPage() {
           </div>
           <div
             className={cn(
-              'grid grid-cols-7 gap-px overflow-hidden rounded-lg bg-foreground/10 ring-1 ring-foreground/10',
+              'grid grid-cols-7 gap-px overflow-hidden rounded-lg bg-foreground/10 ring-1 ring-border',
               entries.isPending && 'animate-pulse',
             )}
           >
@@ -192,7 +192,7 @@ function DayCell({
 
 function DayDetail({ day, entries, loading }: { day: Date; entries: Entry[]; loading: boolean }) {
   return (
-    <aside aria-label="Day" className="rounded-xl bg-card p-5 ring-1 ring-foreground/10 xl:sticky xl:top-6">
+    <aside aria-label="Day" className="rounded-2xl bg-card p-5 ring-1 ring-border xl:sticky xl:top-18">
       <h2 className="font-semibold">{day.toLocaleDateString(undefined, { dateStyle: 'full' })}</h2>
       {entries.length === 0 && (
         <p className="mt-3 text-sm text-muted-foreground">
