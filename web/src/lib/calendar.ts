@@ -25,18 +25,14 @@ export function monthDays(first: Date): Date[] {
   return Array.from({ length: weeks * 7 }, (_, i) => addDays(start, i))
 }
 
-/** The timeline's column sizes. */
-export type Unit = 'week' | 'month' | 'quarter'
+/** The Monday of the week `d` is in. */
+export const monday = (d: Date) => addDays(d, -((d.getDay() + 6) % 7))
 
-/** Local midnight of the first day of the week (Sunday), month or quarter `d` is in. */
-export function unitStart(unit: Unit, d: Date): Date {
-  if (unit === 'week') return addDays(d, -d.getDay())
-  const month = unit === 'month' ? d.getMonth() : d.getMonth() - (d.getMonth() % 3)
-  return new Date(d.getFullYear(), month, 1)
-}
+/** Whole days from `a` to `b`, both local midnights. Rounded, as some days have 23 or 25 hours. */
+export const daysBetween = (a: Date, b: Date) => Math.round((b.getTime() - a.getTime()) / 86_400_000)
 
-/** `start` (from [`unitStart`]) moved by `n` units. */
-export function addUnits(unit: Unit, start: Date, n: number): Date {
-  if (unit === 'week') return addDays(start, n * 7)
-  return new Date(start.getFullYear(), start.getMonth() + n * (unit === 'month' ? 1 : 3), 1)
+/** ISO week number: week 1 is the one with January 4th. */
+export function isoWeek(d: Date): number {
+  const thursday = addDays(monday(d), 3)
+  return 1 + daysBetween(monday(new Date(thursday.getFullYear(), 0, 4)), monday(d)) / 7
 }

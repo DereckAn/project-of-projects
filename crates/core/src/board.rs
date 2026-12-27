@@ -9,7 +9,7 @@ use crate::gh::{self, GhError};
 use crate::issues::{self, RepoIssue, State};
 
 /// Boards linked to a repo, with their Status field.
-const BOARDS: &str = r#"
+pub(crate) const BOARDS: &str = r#"
 projectsV2(first: 10) {
   nodes {
     id
@@ -28,7 +28,7 @@ author { login avatarUrl }
 assignees(first: 5) { nodes { login avatarUrl } }
 labels(first: 10) { nodes { name color } }"#;
 
-const ITEMS: &str = r#"
+pub(crate) const ITEMS: &str = r#"
 id
 project { id }
 fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } }"#;
@@ -96,7 +96,7 @@ struct OpenIssue {
 }
 
 #[derive(Deserialize)]
-struct Project {
+pub(crate) struct Project {
     id: String,
     closed: bool,
     /// Null without a Status field, `{}` when it isn't a single select.
@@ -119,7 +119,7 @@ struct FieldOption {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Item {
+pub(crate) struct Item {
     id: String,
     project: ProjectId,
     field_value_by_name: Option<FieldValue>,
@@ -144,6 +144,28 @@ fn pick(projects: &[Project]) -> Option<(&Project, &Field)> {
             .all(|s| option(field, *s).is_some())
             .then_some((p, field))
     })
+}
+
+/// The id of the board the statuses come from.
+pub(crate) fn board_id(projects: &[Project]) -> Option<&str> {
+    pick(projects).map(|(p, _)| p.id.as_str())
+}
+
+/// The status of an open issue. Not in progress is Todo, also off the board or reopened
+/// from Done.
+pub(crate) fn open_status(board: Option<&str>, items: &[Item]) -> Status {
+    let in_progress = items.iter().any(|i| {
+        let value = i.field_value_by_name.as_ref();
+        Some(i.project.id.as_str()) == board
+            && value
+                .and_then(|v| v.name.as_deref())
+                .is_some_and(|n| n.eq_ignore_ascii_case(Status::InProgress.name()))
+    });
+    if in_progress {
+        Status::InProgress
+    } else {
+        Status::Todo
+    }
 }
 
 fn option(field: &Field, status: Status) -> Option<&str> {
@@ -175,7 +197,7 @@ fn build(repos: Vec<Repo>) -> Board {
     let mut cards = Vec::new();
     let mut truncated = Vec::new();
     for r in repos {
-        let board = pick(&r.projects_v2.nodes).map(|(p, _)| p.id.as_str());
+        let board = board_id(&r.projects_v2.nodes);
         if r.open.total_count > r.open.nodes.len() {
             truncated.push(r.name_with_owner.clone());
         }
@@ -190,19 +212,7 @@ fn build(repos: Vec<Repo>) -> Board {
             })
         };
         for o in r.open.nodes {
-            let in_progress = o.items.nodes.iter().any(|i| {
-                let value = i.field_value_by_name.as_ref();
-                Some(i.project.id.as_str()) == board
-                    && value
-                        .and_then(|v| v.name.as_deref())
-                        .is_some_and(|n| n.eq_ignore_ascii_case(Status::InProgress.name()))
-            });
-            // Open and not in progress is Todo, also off the board or reopened from Done.
-            let status = if in_progress {
-                Status::InProgress
-            } else {
-                Status::Todo
-            };
+            let status = open_status(board, &o.items.nodes);
             add(o.issue, status);
         }
         for issue in r.closed.nodes {
