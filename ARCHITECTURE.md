@@ -39,6 +39,7 @@ Non-goals for now: multi-user, a database.
 │                        │     ├─ project.rs one project: README, milestones, contributors, languages and other properties
 │                        │     ├─ events.rs   one project: latest pushes, issues, PRs, releases and comments
 │                        │     ├─ issues.rs  issue search across the selected projects, one issue in full, create, comment, close and reopen
+│                        │     ├─ pulls.rs   one pull request in full: checks, reviews, comments, linked issues, files
 │                        │     ├─ board.rs   issues by GitHub Project status, change a status
 │                        │     ├─ calendar.rs milestones due, releases and merged PRs in a period
 │                        │     ├─ timeline.rs milestones, releases and issues per selected project
@@ -83,6 +84,8 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 
 **Issue (`/projects/{owner}/{repo}/issues/{n}`).** One issue: body, sub-issues, activity, a properties panel, a comment box, and close / reopen. Bodies are HTML that GitHub already sanitized. Previous / next follow the list the issue was opened from, kept in the tab's `sessionStorage`.
 
+**Pull request (`/projects/{owner}/{repo}/pulls/{n}`).** One pull request, read-only: description, checks, activity with reviews, and a properties panel with the reviewers and the issues it closes. Its Files changed tab loads the diffs when opened, first 100 files. Links to GitHub issues, pull requests and commits go through `linkTo` in `web/src/lib/issue.ts`, which opens the page here when there is one.
+
 **Catalog (`/projects`).** `gh api graphql` → `viewer.repositories` (name, description, updatedAt, isPrivate, metadata blob, cover image path) → cards. One paginated query, so ~1 call for 100 repos.
 
 **Select.** Click Select → server re-checks the metadata → appends to `projects.toml`. Not initialized → refused with the command to run.
@@ -123,7 +126,7 @@ Private repos can't use raw GitHub URLs from the browser, so the server fetches 
 
 ```
 Cargo.toml              # workspace
-crates/core/src/{lib,gh,meta,store,activity,overview,ideas,issues,notifications,project,events,board,calendar,timeline,releases,modrinth}.rs   # package `pop-core` ("core" would shadow Rust's built-in crate)
+crates/core/src/{lib,gh,meta,store,activity,overview,ideas,issues,pulls,notifications,project,events,board,calendar,timeline,releases,modrinth}.rs   # package `pop-core` ("core" would shadow Rust's built-in crate)
 crates/server/src/main.rs
 crates/mcp/src/main.rs
 web/                    # Vite app (bun); `bun run build` → web/dist, served by the server
@@ -161,6 +164,8 @@ pinned = true           # optional, shows first
 | `GET /api/projects/{owner}/{repo}/events` | Latest pushes, issues and PRs opened / closed / merged, reviews, comments and releases, with who did each, newest first |
 | `GET /api/projects/{owner}/{repo}/commits/{sha}` | Commit diff |
 | `GET /api/projects/{owner}/{repo}/issues/{number}` | One issue: body as HTML (rendered by GitHub), labels, assignees, milestone, parent, sub-issues, and its comments and events, oldest first |
+| `GET /api/projects/{owner}/{repo}/pulls/{number}` | One pull request: body as HTML (rendered by GitHub), state, branches, labels, assignees, milestone, reviewers, checks of its last commit (first 100), the issues it closes, and its comments, reviews and events, oldest first |
+| `GET /api/projects/{owner}/{repo}/pulls/{number}/files` | The first 100 files it changes, with their diffs |
 | `GET /api/projects/{owner}/{repo}/labels` | The repo's labels (first 100, by name) |
 | `POST /api/projects/{owner}/{repo}/issues` `{title, body, labels}` | Creates an issue; returns its number and URL |
 | `PATCH /api/projects/{owner}/{repo}/issues/{number}` `{state}` | Closes (`closed`) or reopens (`open`) an issue |

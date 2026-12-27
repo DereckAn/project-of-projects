@@ -16,6 +16,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { pullHref } from '@/lib/issue'
 import { repoName } from '@/lib/project'
 
 import { getJson } from './api'
@@ -317,7 +318,9 @@ function PullRequests({ a }: { a: Activity }) {
           <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
             <GitPullRequestIcon className="size-4 shrink-0 text-emerald-400" />
             <span className="w-12 shrink-0 font-mono text-xs text-muted-foreground">#{p.number}</span>
-            <External href={p.url}>{p.title}</External>
+            <a href={pullHref(a.nameWithOwner, p.number)} className="hover:underline">
+              {p.title}
+            </a>
             {p.isDraft && <Badge variant="outline">draft</Badge>}
             {p.reviewDecision && (
               <Badge variant="secondary">{p.reviewDecision.toLowerCase().replace('_', ' ')}</Badge>
@@ -429,14 +432,6 @@ function Stat({ add, del }: { add: number; del: number }) {
     <span className="w-24 shrink-0 text-right font-mono text-xs">
       <span className="text-emerald-400">+{add}</span> <span className="text-red-400">−{del}</span>
     </span>
-  )
-}
-
-function External({ href, children }: { href: string; children: React.ReactNode }) {
-  return (
-    <a href={href} target="_blank" rel="noreferrer" className="hover:underline">
-      {children}
-    </a>
   )
 }
 

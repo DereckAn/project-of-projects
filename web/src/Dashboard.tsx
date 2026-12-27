@@ -22,7 +22,7 @@ import { PersonAvatar } from '@/components/person-avatar'
 import { buttonVariants } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { issueHref } from '@/lib/issue'
+import { linkTo } from '@/lib/issue'
 import { repoName } from '@/lib/project'
 import { cn, timeAgo } from '@/lib/utils'
 
@@ -367,17 +367,11 @@ function Activity({ events }: { events: Event[] }) {
     <List>
       {events.map((e) => {
         const [label, Icon, color] = EVENTS[e.kind]
-        // Commits and issues have a page here; PRs open on GitHub.
-        const link = e.oid
-          ? { href: `/projects/${e.repo}/commits/${e.oid}` }
-          : e.kind.startsWith('issue')
-            ? { href: issueHref(e.repo, e.number!) }
-            : { href: e.url, target: '_blank', rel: 'noreferrer' }
         return (
           <li key={`${e.kind} ${e.url}`} className="flex items-center gap-3 py-2.5 text-sm">
             <Icon className={cn('size-4 shrink-0', color)} />
             <div className="min-w-0 flex-1">
-              <a {...link} title={e.title} className="block truncate hover:underline">
+              <a {...linkTo(e.url)} title={e.title} className="block truncate hover:underline">
                 {e.title}
               </a>
               <p className="truncate text-xs text-muted-foreground">

@@ -17,6 +17,7 @@ import { AppShell, Notice, PageHeader, ProjectChip, RefreshButton } from '@/comp
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { linkTo, localHref } from '@/lib/issue'
 import { repoName } from '@/lib/project'
 import { cn, groupByDay, timeAgo } from '@/lib/utils'
 
@@ -222,8 +223,14 @@ function Detail({ n, saving, onRead }: { n: Notification; saving: boolean; onRea
         {reasonOf(n.reason)} · {new Date(n.updatedAt).toLocaleString()}
       </p>
       <div className="flex flex-wrap gap-2">
-        <a href={n.url} target="_blank" rel="noreferrer" className={buttonVariants({ size: 'sm' })}>
-          <ArrowSquareOutIcon /> Open {label} on GitHub
+        <a {...linkTo(n.url)} className={buttonVariants({ size: 'sm' })}>
+          {localHref(n.url) ? (
+            `Open ${label}`
+          ) : (
+            <>
+              <ArrowSquareOutIcon /> Open {label} on GitHub
+            </>
+          )}
         </a>
         <Button variant="outline" size="sm" disabled={saving || !n.unread} onClick={onRead}>
           <ChecksIcon /> {n.unread ? 'Mark as read' : 'Read'}
