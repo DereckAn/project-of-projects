@@ -27,8 +27,10 @@ const KINDS = [
 ] as const
 const dotOf = (e: Entry) => KINDS.find((k) => k.kind === e.kind)!.dot
 
-/** Entries that fit in a day's cell. */
+/** Lines that fit in a day's cell, "+2 more" included. */
 const IN_CELL = 3
+/** The entries a cell shows; the rest are counted in its last line. */
+const shownIn = (entries: Entry[]) => (entries.length > IN_CELL ? entries.slice(0, IN_CELL - 1) : entries)
 
 const monthStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), 1)
 
@@ -68,23 +70,24 @@ export default function CalendarPage() {
           <Notice tone="error">{entries.error.message}</Notice>
         </div>
       )}
-      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
-        <section aria-label="Month" className="rounded-2xl bg-panel p-1 ring-1 ring-border">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-2 pt-1 pb-3">
-            <h2 className="text-sm font-semibold" aria-live="polite">
-              {month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
-            </h2>
+      {/* Side by side, both fit the window: 12.625rem is what's above and below them. */}
+      <div className="grid grid-cols-1 items-start gap-4 xl:h-[calc(100svh-12.625rem)] xl:min-h-[41rem] xl:grid-cols-[minmax(0,1fr)_20rem] xl:grid-rows-[minmax(0,1fr)]">
+        <section
+          aria-label="Month"
+          className="flex flex-col overflow-hidden rounded-2xl bg-card ring-1 ring-border xl:h-full"
+        >
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2.5">
             <div className="flex items-center gap-1">
-              <Button variant="outline" size="sm" aria-label="Previous month" onClick={() => changeMonth(-1)}>
+              <Button variant="outline" size="icon-sm" aria-label="Previous month" onClick={() => changeMonth(-1)}>
                 <CaretLeftIcon />
               </Button>
-              <Button variant="outline" size="sm" onClick={() => show(new Date())}>
-                Today
-              </Button>
-              <Button variant="outline" size="sm" aria-label="Next month" onClick={() => changeMonth(1)}>
+              <Button variant="outline" size="icon-sm" aria-label="Next month" onClick={() => changeMonth(1)}>
                 <CaretRightIcon />
               </Button>
             </div>
+            <h2 className="text-[14px] leading-[22px] font-semibold" aria-live="polite">
+              {month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
+            </h2>
             <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground sm:ml-auto">
               {KINDS.map(({ kind, label, dot }) => (
                 <li key={kind} className="flex items-center gap-1.5">
@@ -96,15 +99,21 @@ export default function CalendarPage() {
                 </li>
               ))}
             </ul>
+            <Button variant="outline" onClick={() => show(new Date())}>
+              Today
+            </Button>
           </div>
-          <div aria-hidden className="grid grid-cols-7 pb-1 text-center text-xs text-muted-foreground">
+          <div
+            aria-hidden
+            className="grid grid-cols-7 border-b text-xs leading-7 font-medium text-muted-foreground *:px-2"
+          >
             {days.slice(0, 7).map((d) => (
               <span key={d.getDay()}>{d.toLocaleDateString(undefined, { weekday: 'short' })}</span>
             ))}
           </div>
           <div
             className={cn(
-              'grid grid-cols-7 gap-px overflow-hidden rounded-lg bg-foreground/10 ring-1 ring-border',
+              'grid grid-cols-7 gap-px bg-border xl:min-h-0 xl:flex-1 xl:auto-rows-fr',
               entries.isPending && 'animate-pulse',
             )}
           >
@@ -154,7 +163,7 @@ function DayCell({
       aria-label={`${label}, ${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}`}
       onClick={onSelect}
       className={cn(
-        'flex h-16 min-w-0 flex-col items-stretch gap-1 bg-card p-1.5 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-pressed:bg-muted sm:h-28',
+        'flex h-16 min-w-0 flex-col items-stretch gap-1 bg-card p-1.5 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-pressed:bg-[color-mix(in_oklab,var(--card),var(--brand)_18%)] sm:h-28 xl:h-auto xl:min-h-0 xl:overflow-hidden',
         outside && 'text-muted-foreground/60',
       )}
     >
@@ -168,22 +177,22 @@ function DayCell({
       </span>
       {/* Dots on phones, titles where they fit. */}
       <span className="flex flex-wrap items-center gap-1 px-1 sm:hidden">
-        {entries.slice(0, IN_CELL).map((e) => (
+        {shownIn(entries).map((e) => (
           <span key={e.kind + e.url} className={cn('size-1.5 rounded-full', dotOf(e))} />
         ))}
         {entries.length > IN_CELL && (
-          <span className="text-[10px] leading-none text-muted-foreground">+{entries.length - IN_CELL}</span>
+          <span className="text-[10px] leading-none text-muted-foreground">+{entries.length - shownIn(entries).length}</span>
         )}
       </span>
       <span className="hidden flex-col gap-0.5 text-[11px] leading-4 sm:flex">
-        {entries.slice(0, IN_CELL).map((e) => (
+        {shownIn(entries).map((e) => (
           <span key={e.kind + e.url} className="flex items-center gap-1.5">
             <span className={cn('size-1.5 shrink-0 rounded-full', dotOf(e))} />
             <span className="truncate">{e.title}</span>
           </span>
         ))}
         {entries.length > IN_CELL && (
-          <span className="pl-3 text-muted-foreground">+{entries.length - IN_CELL} more</span>
+          <span className="pl-3 text-muted-foreground">+{entries.length - shownIn(entries).length} more</span>
         )}
       </span>
     </button>
@@ -192,42 +201,54 @@ function DayCell({
 
 function DayDetail({ day, entries, loading }: { day: Date; entries: Entry[]; loading: boolean }) {
   return (
-    <aside aria-label="Day" className="rounded-2xl bg-card p-5 ring-1 ring-border xl:sticky xl:top-18">
-      <h2 className="font-semibold">{day.toLocaleDateString(undefined, { dateStyle: 'full' })}</h2>
-      {entries.length === 0 && (
-        <p className="mt-3 text-sm text-muted-foreground">
-          {loading ? 'Loading…' : 'Nothing due, released or merged.'}
+    <aside
+      aria-label="Day"
+      className="flex flex-col overflow-hidden rounded-2xl bg-card ring-1 ring-border xl:max-h-full"
+    >
+      <header className="px-5 pt-5 pb-4">
+        <h2 className="text-[14px] leading-[22px] font-semibold">
+          {day.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}
+        </h2>
+        <p className="text-xs text-muted-foreground">
+          {loading
+            ? 'Loading…'
+            : entries.length === 0
+              ? 'Nothing due, released or merged'
+              : `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}`}
         </p>
-      )}
-      {KINDS.map(({ kind, label, icon: Icon, text }) => {
-        const list = entries.filter((e) => e.kind === kind)
-        if (list.length === 0) return null
-        return (
-          <section key={kind} className="mt-5">
-            <h3 className="mb-2 flex items-center gap-2 text-xs font-medium text-muted-foreground">
-              <Icon className={cn('size-3.5', text)} /> {label}
-              <span className="tabular-nums">{list.length}</span>
-            </h3>
-            <ul className="flex flex-col gap-3">
-              {list.map((e) => (
-                <li key={e.url} className="flex gap-2.5 text-sm">
-                  <ProjectChip repo={e.repo} className="h-5 w-8 text-[9px]" />
-                  <div className="min-w-0">
-                    <a href={e.url} target="_blank" rel="noreferrer" className="break-words hover:underline">
-                      {e.title}
-                    </a>
-                    <p className="text-xs text-muted-foreground">
-                      {repoName(e.repo)}
-                      {e.number !== null && ` #${e.number}`}
-                      {kind !== 'due' && ` · ${new Date(e.at).toLocaleTimeString(undefined, { timeStyle: 'short' })}`}
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )
-      })}
+      </header>
+      {/* A new day starts at the top. */}
+      <div key={day.getTime()} className="flex min-h-0 flex-col gap-5 overflow-y-auto overscroll-contain px-5 pb-5 empty:hidden">
+        {KINDS.map(({ kind, label, icon: Icon, text }) => {
+          const list = entries.filter((e) => e.kind === kind)
+          if (list.length === 0) return null
+          return (
+            <section key={kind}>
+              <h3 className="mb-2 flex items-center gap-1.5 text-xs font-medium text-subtle">
+                <Icon className={cn('size-3.5', text)} /> {label}
+                <span className="tabular-nums">{list.length}</span>
+              </h3>
+              <ul className="flex flex-col gap-3">
+                {list.map((e) => (
+                  <li key={e.url} className="flex gap-2.5 text-sm">
+                    <ProjectChip repo={e.repo} className="h-5 w-8 text-[9px]" />
+                    <div className="min-w-0">
+                      <a href={e.url} target="_blank" rel="noreferrer" className="break-words hover:underline">
+                        {e.title}
+                      </a>
+                      <p className="text-xs text-muted-foreground">
+                        {repoName(e.repo)}
+                        {e.number !== null && ` #${e.number}`}
+                        {kind !== 'due' && ` · ${new Date(e.at).toLocaleTimeString(undefined, { timeStyle: 'short' })}`}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )
+        })}
+      </div>
     </aside>
   )
 }
