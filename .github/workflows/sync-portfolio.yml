@@ -11,13 +11,16 @@ on:
 jobs:
   sync:
     runs-on: ubuntu-latest
+    env:
+      # Los secrets no se pueden usar en un if
+      HAS_SECRETS: ${{ secrets.PORTFOLIO_API_URL != '' && secrets.PORTFOLIO_API_KEY != '' }}
     
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
         
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v1
+        uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
       
@@ -48,7 +51,12 @@ jobs:
           echo "$METADATA" >> $GITHUB_OUTPUT
           echo "EOF" >> $GITHUB_OUTPUT
       
+      - name: Skip without secrets
+        if: env.HAS_SECRETS != 'true'
+        run: echo "::notice::Not synced. Set the PORTFOLIO_API_URL and PORTFOLIO_API_KEY secrets with 'bunx da-proj --secrets'"
+      
       - name: Notify Portfolio
+        if: env.HAS_SECRETS == 'true'
         env:
           PORTFOLIO_API_URL: ${{ secrets.PORTFOLIO_API_URL }}
           PORTFOLIO_API_KEY: ${{ secrets.PORTFOLIO_API_KEY }}
@@ -61,7 +69,7 @@ jobs:
             -d "$METADATA"
       
       - name: Create deployment badge
-        if: success()
+        if: env.HAS_SECRETS == 'true'
         run: |
           echo "![Synced to Portfolio](https://img.shields.io/badge/portfolio-synced-success)" >> $GITHUB_STEP_SUMMARY
           echo "Last sync: $(date)" >> $GITHUB_STEP_SUMMARY
