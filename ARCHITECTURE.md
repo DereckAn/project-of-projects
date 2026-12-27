@@ -65,7 +65,7 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 
 ### Key flows
 
-**Dashboard (`/`).** `GET /api/overview` → KPI tiles, a "needs attention" list (failing default-branch CI, then projects with open PRs) and recent activity across the selected projects.
+**Dashboard (`/`).** `GET /api/overview` → a strip of numbers, commits per week for the last 8 weeks, a "needs attention" list (failing default-branch CI, then projects with open PRs) and recent activity. `GET /api/board` adds what's in progress, for the progress graph. One project filter applies to everything on the page. The graphs are plain SVG, without a chart library. New cards use `DashboardCard`.
 
 **Inbox (`/inbox`).** `GET /api/notifications?all` → All / Unread / Mentions tabs grouped by day, with a detail pane. The sidebar's unread badge uses the same query. Marking as read updates GitHub first, then the page.
 
@@ -149,7 +149,7 @@ pinned = true           # optional, shows first
 | Route | Returns |
 |---|---|
 | `GET /api/repos` | All my repos + `initialized` flag, `initPr` (the open pull request that initializes it), cover path, metadata `status`, open/closed issue counts, default-branch CI state, latest release (tag, date, downloads) and package types (null when packages can't be read) |
-| `GET /api/overview` | Open issues, ideas, open PRs and commits in the last 7 days, in total and per selected project; projects with failing default-branch CI; the 15 latest commits, issues and PRs across them |
+| `GET /api/overview` | Open and closed issues, ideas, open PRs and commits in the last 7 days, in total and per selected project; each project's commits in the last 8 weeks; projects with failing default-branch CI; the 15 latest commits, issues and PRs of each project |
 | `POST /api/refresh` | Clears the GitHub cache (the Refresh button); responses built from GitHub data carry `x-synced-at` (Unix seconds of the oldest data used) |
 | `GET /api/projects` | Selected projects with summary stats |
 | `POST /api/projects` `{repo}` | Select (400 if not initialized) |

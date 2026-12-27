@@ -40,9 +40,9 @@ type Answer = Result<String, String>;
 #[tool_router(server_handler)]
 impl Pop {
     /// The projects the user selected in their project-of-projects dashboard, pinned first.
-    /// For each: open issues (ideas included), open ideas, open pull requests, commits in
-    /// the last 7 days, and the default branch's CI state. Start here to learn which repos
-    /// there are or how they're all doing.
+    /// For each: open issues (ideas included), closed issues, open ideas, open pull requests, commits in
+    /// the last 7 days and in each of the last 8 weeks (oldest first), and the default
+    /// branch's CI state. Start here to learn which repos there are or how they're all doing.
     #[tool(annotations(title = "List projects", read_only_hint = true))]
     async fn list_projects(&self) -> Answer {
         let mut projects = selected()?;

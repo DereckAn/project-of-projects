@@ -1,16 +1,23 @@
 import { useQuery } from '@tanstack/react-query'
 import {
+  type Icon,
   CheckCircleIcon,
+  CircleHalfIcon,
+  CircleIcon,
   FolderIcon,
   GitCommitIcon,
   GitMergeIcon,
   GitPullRequestIcon,
   LightbulbIcon,
-  CircleIcon,
+  StackIcon,
   XCircleIcon,
 } from '@phosphor-icons/react'
+import { useState } from 'react'
 
-import { AppShell, Notice, PageHeader, ProjectChip, RefreshButton, StatCard } from '@/components/app-shell'
+import { AppShell, Notice, PageHeader, ProjectChip, RefreshButton } from '@/components/app-shell'
+import { DashboardCard } from '@/components/dashboard-card'
+import { CommitGraph, ProgressGraph } from '@/components/dashboard-graphs'
+import { FilterSelect } from '@/components/filter-select'
 import { PersonAvatar } from '@/components/person-avatar'
 import { buttonVariants } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -19,10 +26,11 @@ import { issueHref } from '@/lib/issue'
 import { repoName } from '@/lib/project'
 import { cn, timeAgo } from '@/lib/utils'
 
-import { getJson, useNow } from './api'
+import { getJson, useNotifications, useNow } from './api'
 
 type Numbers = {
   openIssues: number
+  closedIssues: number
   openIdeas: number
   openPullRequests: number
   commitsThisWeek: number
@@ -45,27 +53,88 @@ type Event = {
 // Matches overview::Overview in crates/core.
 type Overview = {
   totals: Numbers
-  projects: (Numbers & { repo: string; ci: string | null })[]
+  projects: (Numbers & { repo: string; ci: string | null; commitsByWeek: number[] })[]
   failingCi: string[]
+  /** First day of each week in `commitsByWeek`. */
+  weeks: string[]
   activity: Event[]
 }
 
-/** /: numbers, what needs attention and recent activity across the selected projects. */
+/** How many activity entries to show. */
+const RECENT = 15
+
+function greeting(hour: number): string {
+  if (hour < 12) return 'Good morning'
+  return hour < 18 ? 'Good afternoon' : 'Good evening'
+}
+
+function attentionText(count: number): string {
+  if (count === 0) return 'nothing needs attention'
+  return count === 1 ? '1 thing needs attention' : `${count} things need attention`
+}
+
+/** /: how the selected projects are going, what needs attention and recent activity. */
 export default function Dashboard() {
   const overview = useQuery({ queryKey: ['overview'], queryFn: () => getJson<Overview>('/api/overview') })
+  // Same data as the Board page: only its status tells what's in progress.
+  const board = useQuery({
+    queryKey: ['board'],
+    queryFn: () => getJson<{ cards: { repo: string; status: string }[] }>('/api/board'),
+  })
+  const me = useQuery({ queryKey: ['me'], queryFn: () => getJson<{ login: string; name: string | null }>('/api/me') })
+  const unread = useNotifications().data?.filter((n) => n.unread).length
+  const hour = new Date(useNow(60_000)).getHours()
+  const [repo, setRepo] = useState('')
+
   const o = overview.data
+  const projects = (o?.projects ?? []).filter((p) => !repo || p.repo === repo)
+  const attention = needsAttention(projects, o?.failingCi ?? [])
+  const sum = (count: (p: Overview['projects'][number]) => number) => projects.reduce((n, p) => n + count(p), 0)
+  const open = sum((p) => p.openIssues)
+  const inProgress = board.data?.cards.filter((c) => c.status === 'in-progress' && (!repo || c.repo === repo)).length
+  const weeks = o?.weeks ?? []
+  const commits = weeks.map((_, i) => sum((p) => p.commitsByWeek[i]))
+  const [previous, latest] = commits.slice(-2)
+  const scope = repo ? repoName(repo) : `${projects.length} ${projects.length === 1 ? 'project' : 'projects'}`
+  const firstName = me.data && (me.data.name?.split(' ')[0] ?? me.data.login)
 
   return (
     <AppShell title="Dashboard" actions={<RefreshButton />}>
       <PageHeader
-        title="Dashboard"
+        title={firstName ? `${greeting(hour)}, ${firstName}` : greeting(hour)}
         description={
-          overview.isPending
-            ? 'Loading your projects…'
-            : o && `Across ${o.projects.length} selected ${o.projects.length === 1 ? 'project' : 'projects'}`
+          <>
+            {unread === undefined ? (
+              'Loading your projects…'
+            ) : (
+              <>
+                You have{' '}
+                <a href="/inbox" className="font-medium text-brand hover:underline">
+                  {unread} unread {unread === 1 ? 'notification' : 'notifications'}
+                </a>
+                {o && ` and ${attentionText(attention.length)}`}.
+              </>
+            )}
+          </>
+        }
+        action={
+          o &&
+          o.projects.length > 1 && (
+            <FilterSelect name="Project" all="All projects" value={repo} onChange={setRepo}>
+              {o.projects.map((p) => (
+                <option key={p.repo} value={p.repo}>
+                  {repoName(p.repo)}
+                </option>
+              ))}
+            </FilterSelect>
+          )
         }
       />
-      {overview.isError && <Notice tone="error">{overview.error.message}</Notice>}
+      {(overview.error ?? board.error) && (
+        <div className="mb-4">
+          <Notice tone="error">{(overview.error ?? board.error)?.message}</Notice>
+        </div>
+      )}
       {o?.projects.length === 0 && (
         <Card>
           <CardContent className="flex flex-col items-center gap-2 py-10 text-center">
@@ -78,44 +147,140 @@ export default function Dashboard() {
         </Card>
       )}
       {(overview.isPending || (o && o.projects.length > 0)) && (
-        <>
-          <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <StatCard icon={LightbulbIcon} label="Ideas" value={o?.totals.openIdeas ?? '–'} hint="open" />
-            <StatCard
-              icon={CircleIcon}
-              label="Issues"
-              value={o ? o.totals.openIssues - o.totals.openIdeas : '–'}
-              hint="open, without ideas"
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_22.5rem]">
+          <ul className="grid gap-1 rounded-2xl bg-panel p-1 ring-1 ring-border sm:grid-cols-2 lg:grid-cols-4 xl:col-span-2">
+            <Stat
+              href={repo ? `/projects/${repo}` : '/projects'}
+              icon={FolderIcon}
+              color="bg-primary"
+              hint="Selected"
+              label="Projects"
+              value={o && projects.length}
             />
-            <StatCard
-              icon={GitPullRequestIcon}
-              label="Pull requests"
-              value={o?.totals.openPullRequests ?? '–'}
-              hint="open"
+            <Stat
+              href={repo ? `/projects/${repo}?tab=issues` : '/issues'}
+              icon={StackIcon}
+              color="bg-sky-400"
+              hint="Ideas included"
+              label="Open issues"
+              value={o && open}
             />
-            <StatCard
-              icon={GitCommitIcon}
-              label="Commits"
-              value={o?.totals.commitsThisWeek ?? '–'}
-              hint="last 7 days"
+            <Stat
+              href={boardHref(repo)}
+              icon={CircleHalfIcon}
+              color="bg-amber-400"
+              hint="Being worked on"
+              label="In progress"
+              value={inProgress}
             />
-          </div>
-          <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-            <Panel title="Needs attention">{o ? <Attention o={o} /> : <Loading />}</Panel>
-            <Panel title="Recent activity">{o ? <Activity events={o.activity} /> : <Loading />}</Panel>
-          </div>
-        </>
+            <Stat
+              href={repo ? `/projects/${repo}?tab=ideas` : '/ideas'}
+              icon={LightbulbIcon}
+              color="bg-violet-400"
+              hint="To look into"
+              label="Ideas"
+              value={o && sum((p) => p.openIdeas)}
+            />
+          </ul>
+          <DashboardCard
+            title="Commits"
+            description={`Per week, last ${weeks.length || 8} weeks`}
+            action={repo && <CardLink href={`/projects/${repo}?tab=activity`}>Activity</CardLink>}
+          >
+            {o ? (
+              <>
+                <dl className="mb-4 flex gap-8">
+                  <Figure label="Last 7 days" value={latest} />
+                  <Figure label="7 days before" value={previous} />
+                </dl>
+                <CommitGraph weeks={weeks} counts={commits} />
+              </>
+            ) : (
+              <Loading />
+            )}
+          </DashboardCard>
+          <DashboardCard title="Progress" description={scope} action={<CardLink href={boardHref(repo)}>Board</CardLink>}>
+            {o && inProgress !== undefined ? (
+              <a
+                href={boardHref(repo)}
+                className="flex flex-1 flex-col gap-6 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ProgressGraph
+                  done={sum((p) => p.closedIssues)}
+                  inProgress={inProgress}
+                  todo={Math.max(open - inProgress, 0)}
+                />
+              </a>
+            ) : (
+              <Loading />
+            )}
+          </DashboardCard>
+          <DashboardCard title="Recent activity" description={scope}>
+            {o ? (
+              <Activity events={o.activity.filter((e) => !repo || e.repo === repo).slice(0, RECENT)} />
+            ) : (
+              <Loading />
+            )}
+          </DashboardCard>
+          <DashboardCard title="Needs attention" description="Failing CI and open pull requests" className="self-start">
+            {o ? <Attention items={attention} /> : <Loading />}
+          </DashboardCard>
+        </div>
       )}
     </AppShell>
   )
 }
 
-function Panel({ title, children }: { title: string; children: React.ReactNode }) {
+const boardHref = (repo: string) => (repo ? `/board?project=${repo}` : '/board')
+
+function CardLink({ href, children }: { href: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-2xl bg-panel p-1 ring-1 ring-border">
-      <h2 className="px-2 pt-1 pb-3 text-sm font-medium">{title}</h2>
+    <a href={href} className={buttonVariants({ variant: 'ghost' })}>
       {children}
-    </section>
+    </a>
+  )
+}
+
+function Stat({
+  href,
+  icon: Icon,
+  color,
+  hint,
+  label,
+  value,
+}: {
+  href: string
+  icon: Icon
+  color: string
+  hint: string
+  label: string
+  value: number | undefined
+}) {
+  return (
+    <li>
+      <a
+        href={href}
+        className="flex items-center gap-2.5 rounded-xl bg-card p-3 ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-lg text-primary-foreground', color)}>
+          <Icon weight="fill" className="size-4" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-xs text-muted-foreground">{hint}</span>
+          <span className="block truncate text-sm font-medium">{label}</span>
+        </span>
+        <span className="text-[18px] leading-[26px] font-semibold tracking-tight tabular-nums">{value ?? '–'}</span>
+      </a>
+    </li>
+  )
+}
+
+function Figure({ label, value }: { label: string; value: number }) {
+  return (
+    <div>
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="text-[18px] leading-[26px] font-semibold tracking-tight tabular-nums">{value}</dd>
+    </div>
   )
 }
 
@@ -131,20 +296,24 @@ function Loading() {
 
 function List({ children }: { children: React.ReactNode }) {
   return (
-    <ul className="divide-y overflow-hidden rounded-xl bg-card ring-1 ring-border">{children}</ul>
+    <ul className="-my-3 divide-y">{children}</ul>
   )
 }
 
+type AttentionItem = { repo: string; href: string; icon: React.ReactNode; text: string }
+
 /** Failing CI first, then projects with open pull requests. */
-function Attention({ o }: { o: Overview }) {
-  const items = [
-    ...o.failingCi.map((repo) => ({
-      repo,
-      href: `/projects/${repo}`,
-      icon: <XCircleIcon className="size-4 shrink-0 text-red-400" />,
-      text: 'CI is failing on the default branch',
-    })),
-    ...o.projects
+function needsAttention(projects: Overview['projects'], failingCi: string[]): AttentionItem[] {
+  return [
+    ...projects
+      .filter((p) => failingCi.includes(p.repo))
+      .map((p) => ({
+        repo: p.repo,
+        href: `/projects/${p.repo}`,
+        icon: <XCircleIcon className="size-4 shrink-0 text-red-400" />,
+        text: 'CI is failing on the default branch',
+      })),
+    ...projects
       .filter((p) => p.openPullRequests > 0)
       .map((p) => ({
         repo: p.repo,
@@ -153,9 +322,12 @@ function Attention({ o }: { o: Overview }) {
         text: `${p.openPullRequests} open pull ${p.openPullRequests === 1 ? 'request' : 'requests'}`,
       })),
   ]
+}
+
+function Attention({ items }: { items: AttentionItem[] }) {
   if (items.length === 0) {
     return (
-      <p className="flex items-center gap-2 px-2 pb-3 text-sm text-muted-foreground">
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
         <CheckCircleIcon className="size-4 text-emerald-400" /> Nothing needs attention.
       </p>
     )
@@ -163,7 +335,7 @@ function Attention({ o }: { o: Overview }) {
   return (
     <List>
       {items.map(({ repo, href, icon, text }) => (
-        <li key={href} className="flex items-center gap-3 px-4 py-3 text-sm">
+        <li key={href} className="flex items-center gap-3 py-3 text-sm">
           <ProjectChip repo={repo} />
           <div className="min-w-0 flex-1">
             <a href={href} title={repo} className="block truncate font-medium hover:underline">
@@ -190,7 +362,7 @@ const EVENTS: Record<EventKind, [string, React.ComponentType<{ className?: strin
 function Activity({ events }: { events: Event[] }) {
   const now = useNow(60_000)
   if (events.length === 0) {
-    return <p className="px-2 pb-3 text-sm text-muted-foreground">No activity yet.</p>
+    return <p className="text-sm text-muted-foreground">No activity yet.</p>
   }
   return (
     <List>
@@ -203,7 +375,7 @@ function Activity({ events }: { events: Event[] }) {
             ? { href: issueHref(e.repo, e.number!) }
             : { href: e.url, target: '_blank', rel: 'noreferrer' }
         return (
-          <li key={`${e.kind} ${e.url}`} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+          <li key={`${e.kind} ${e.url}`} className="flex items-center gap-3 py-2.5 text-sm">
             <Icon className={cn('size-4 shrink-0', color)} />
             <div className="min-w-0 flex-1">
               <a {...link} title={e.title} className="block truncate hover:underline">

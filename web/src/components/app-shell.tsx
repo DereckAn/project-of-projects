@@ -308,34 +308,6 @@ export function PageHeader({
   )
 }
 
-/** A small stat tile: label with icon, a big number and a hint. */
-export function StatCard({
-  icon: Icon,
-  label,
-  value,
-  hint,
-}: {
-  icon: React.ComponentType<{ className?: string }>
-  label: string
-  value: React.ReactNode
-  hint?: React.ReactNode
-}) {
-  return (
-    <div className="flex flex-col gap-3 rounded-2xl bg-card p-4 ring-1 ring-border">
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <span className="flex size-7 items-center justify-center rounded-md bg-muted">
-          <Icon className="size-4" />
-        </span>
-        {label}
-      </div>
-      <div className="flex items-baseline gap-2">
-        <span className="text-2xl font-semibold tabular-nums">{value}</span>
-        {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
-      </div>
-    </div>
-  )
-}
-
 /** Code chip like `ATL`, colored per repo. */
 export function ProjectChip({ repo, className }: { repo: string; className?: string }) {
   return (
