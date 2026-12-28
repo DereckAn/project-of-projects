@@ -26,7 +26,8 @@ createdAt
 updatedAt
 author { login avatarUrl }
 assignees(first: 5) { nodes { login avatarUrl } }
-labels(first: 10) { nodes { name color } }"#;
+labels(first: 10) { nodes { name color } }
+milestone { dueOn }"#;
 
 pub(crate) const ITEMS: &str = r#"
 id
@@ -67,6 +68,8 @@ pub struct Card {
     #[serde(flatten)]
     pub issue: RepoIssue,
     pub status: Status,
+    /// Its milestone's due date. A day: only the date part counts.
+    pub due_on: Option<String>,
     /// Whether the repo has a board; without one, nothing can be In Progress.
     pub has_board: bool,
 }
@@ -77,7 +80,7 @@ struct Repo {
     name_with_owner: String,
     projects_v2: Nodes<Project>,
     open: Open,
-    closed: Nodes<raw::Issue>,
+    closed: Nodes<BoardIssue>,
 }
 
 #[derive(Deserialize)]
@@ -88,9 +91,22 @@ struct Open {
 }
 
 #[derive(Deserialize)]
-struct OpenIssue {
+struct BoardIssue {
     #[serde(flatten)]
     issue: raw::Issue,
+    milestone: Option<DueOn>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DueOn {
+    due_on: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct OpenIssue {
+    #[serde(flatten)]
+    issue: BoardIssue,
     #[serde(rename = "projectItems")]
     items: Nodes<Item>,
 }
@@ -201,13 +217,14 @@ fn build(repos: Vec<Repo>) -> Board {
         if r.open.total_count > r.open.nodes.len() {
             truncated.push(r.name_with_owner.clone());
         }
-        let mut add = |issue: raw::Issue, status| {
+        let mut add = |BoardIssue { issue, milestone }, status| {
             cards.push(Card {
                 issue: RepoIssue {
                     repo: r.name_with_owner.clone(),
                     issue: issue.into(),
                 },
                 status,
+                due_on: milestone.and_then(|m| m.due_on),
                 has_board: board.is_some(),
             })
         };
@@ -341,7 +358,8 @@ mod tests {
         let issue = |n: u32| {
             json!({ "number": n, "title": "t", "url": "u", "createdAt": "c",
                     "updatedAt": n.to_string(), "author": null,
-                    "assignees": { "nodes": [] }, "labels": { "nodes": [] } })
+                    "assignees": { "nodes": [] }, "labels": { "nodes": [] },
+                    "milestone": { "dueOn": "2026-12-31" } })
         };
         let open = |n: u32, items: Value| {
             let mut i = issue(n);
@@ -407,6 +425,7 @@ mod tests {
                 json!([1, "me/app", "todo", true]),
             ]
         );
+        assert_eq!(board["cards"][0]["dueOn"], "2026-12-31");
         assert_eq!(board["truncated"], json!(["me/app"]));
     }
 }

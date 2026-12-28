@@ -23,6 +23,7 @@ import { WeekCalendar, WeekTimeline } from '@/components/week-cards'
 import { buttonVariants } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useBoard } from '@/lib/board'
 import { monday, weekDays } from '@/lib/calendar'
 import { useEntries } from '@/lib/entries'
 import { linkTo } from '@/lib/issue'
@@ -80,10 +81,7 @@ function attentionText(count: number): string {
 export default function Dashboard() {
   const overview = useQuery({ queryKey: ['overview'], queryFn: () => getJson<Overview>('/api/overview') })
   // Same data as the Board page: only its status tells what's in progress.
-  const board = useQuery({
-    queryKey: ['board'],
-    queryFn: () => getJson<{ cards: { repo: string; status: string }[] }>('/api/board'),
-  })
+  const board = useBoard()
   const me = useMe()
   const unread = useNotifications().data?.filter((n) => n.unread).length
   const hour = new Date(useNow(60_000)).getHours()
