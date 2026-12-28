@@ -22,7 +22,7 @@ query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
       state
       isDraft
       bodyHTML
-      milestone { title url dueOn }
+      milestone { number title url dueOn }
       baseRefName
       headRefName
       changedFiles

@@ -103,6 +103,10 @@ async fn main() {
         )
         .route("/api/projects/{owner}/{repo}/labels", get(repo_labels))
         .route(
+            "/api/projects/{owner}/{repo}/issue-options",
+            get(issue_options),
+        )
+        .route(
             "/api/projects/{owner}/{repo}/issues",
             axum::routing::post(create_issue),
         )
@@ -113,6 +117,10 @@ async fn main() {
         .route(
             "/api/projects/{owner}/{repo}/issues/{number}/comments",
             axum::routing::post(comment_on_issue),
+        )
+        .route(
+            "/api/projects/{owner}/{repo}/issues/{number}/sub-issues",
+            axum::routing::post(add_sub_issue),
         )
         .route(
             "/api/projects/{owner}/{repo}/issues/{number}/status",
@@ -650,6 +658,13 @@ async fn create_issue(
     Ok((StatusCode::CREATED, Json(created)))
 }
 
+/// The labels, people and milestones an issue of the repo can be given.
+async fn issue_options(
+    Path((owner, repo)): Path<(String, String)>,
+) -> Result<Json<issues::Options>, ApiError> {
+    Ok(Json(issues::options(&format!("{owner}/{repo}")).await?))
+}
+
 async fn repo_labels(
     Path((owner, repo)): Path<(String, String)>,
 ) -> Result<Json<Vec<Label>>, ApiError> {
@@ -699,17 +714,12 @@ async fn pull_files(
     ))
 }
 
-#[derive(Deserialize)]
-struct IssueUpdate {
-    state: issues::State,
-}
-
-/// Closes or reopens an issue.
+/// Makes one change to an issue: its state, a label, an assignee or the milestone.
 async fn update_issue(
     Path((owner, repo, number)): Path<(String, String, u32)>,
-    Json(update): Json<IssueUpdate>,
+    Json(change): Json<issues::Change>,
 ) -> Result<StatusCode, ApiError> {
-    issues::set_state(&format!("{owner}/{repo}"), number, update.state).await?;
+    issues::change(&format!("{owner}/{repo}"), number, &change).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -769,6 +779,26 @@ async fn set_issue_status(
 ) -> Result<StatusCode, ApiError> {
     board::set_status(&format!("{owner}/{repo}"), number, body.status).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct SubIssueBody {
+    title: String,
+}
+
+async fn add_sub_issue(
+    Path((owner, repo, number)): Path<(String, String, u32)>,
+    Json(sub): Json<SubIssueBody>,
+) -> Result<StatusCode, ApiError> {
+    let title = sub.title.trim();
+    if title.is_empty() {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "title is required".into(),
+        ));
+    }
+    issues::add_sub_issue(&format!("{owner}/{repo}"), number, title).await?;
+    Ok(StatusCode::CREATED)
 }
 
 #[derive(Deserialize)]

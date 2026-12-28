@@ -53,7 +53,7 @@ export function PropertyRow({ name, children }: { name: string; children: React.
   )
 }
 
-export type Milestone = { title: string; url: string; dueOn: string | null }
+export type Milestone = { number: number; title: string; url: string; dueOn: string | null }
 
 /** Assignees, labels and milestone, which issues and pull requests both have. */
 export function PlanningRows({
