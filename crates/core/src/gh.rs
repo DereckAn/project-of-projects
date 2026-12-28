@@ -88,9 +88,20 @@ pub fn current_token() -> Option<String> {
     TOKEN.try_with(Clone::clone).ok().flatten()
 }
 
-/// Hands the request's token to `gh`, also when `git` calls it. Other programs don't get it.
+/// Hands the request's token to `gh`, also when `git` calls it. Other programs don't get it,
+/// and none gets the server's own secrets: `bun` runs packages that others wrote.
 pub(crate) fn add_token(command: &mut Command, program: &str) {
-    if let (Some(token), "gh" | "git") = (current_token(), program) {
+    for secret in [
+        "POP_GITHUB_CLIENT_SECRET",
+        "POP_PUBLIC_TOKEN",
+        "POP_STORE_TOKEN",
+        "MODRINTH_TOKEN",
+    ] {
+        command.env_remove(secret);
+    }
+    if !matches!(program, "gh" | "git") {
+        command.env_remove("GH_TOKEN").env_remove("GITHUB_TOKEN");
+    } else if let Some(token) = current_token() {
         command.env("GH_TOKEN", token);
     }
 }
@@ -958,8 +969,21 @@ mod tests {
             command
                 .as_std()
                 .get_envs()
-                .any(|(name, _)| name == "GH_TOKEN")
+                .any(|(name, value)| name == "GH_TOKEN" && value.is_some())
         };
+        // Removed means set to None, which also hides what the server itself was started with.
+        let hidden = |program, secret: &str| {
+            let mut command = Command::new(program);
+            add_token(&mut command, program);
+            command
+                .as_std()
+                .get_envs()
+                .any(|(name, value)| name == secret && value.is_none())
+        };
+        assert!(hidden("bun", "GH_TOKEN") && !hidden("gh", "GH_TOKEN"));
+        for program in ["gh", "git", "bun", "curl"] {
+            assert!(hidden(program, "POP_GITHUB_CLIENT_SECRET"));
+        }
         with_token(Some("t".into()), async {
             assert!(has_token("gh") && has_token("git"));
             assert!(!has_token("bun") && !has_token("curl"));

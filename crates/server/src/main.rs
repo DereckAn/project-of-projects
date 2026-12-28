@@ -8,7 +8,7 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::extract::multipart::{Field, Multipart, MultipartError};
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::{from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -36,6 +36,7 @@ use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 use tower_http::services::{ServeDir, ServeFile};
+use tower_http::set_header::SetResponseHeaderLayer;
 
 struct AppState {
     store: Store,
@@ -44,6 +45,13 @@ struct AppState {
 }
 
 type Shared = Arc<AppState>;
+
+/// What the pages may load, and that no other site may show them in a frame. Only scripts
+/// from here run, so one hidden in a README or an issue does nothing. Those do bring images
+/// and videos from anywhere, and inline styles.
+const PAGE_POLICY: &str = "default-src 'self'; img-src 'self' https: data:; media-src https:; font-src 'self' data:; \
+    style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; \
+    frame-ancestors 'none'";
 
 #[tokio::main]
 async fn main() {
@@ -62,7 +70,16 @@ async fn main() {
         eprintln!("warning: web/dist not found; run `npm run build` in web/");
     }
 
-    let app = api(state).fallback_service(web);
+    let app = api(state)
+        .fallback_service(web)
+        .layer(SetResponseHeaderLayer::if_not_present(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(PAGE_POLICY),
+        ))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        ));
 
     // Localhost by default; the container sets POP_HOST=0.0.0.0 and compose
     // publishes the port on the host's localhost only.
@@ -176,20 +193,6 @@ fn api(state: Shared) -> Router {
         .with_state(state)
 }
 
-/// `?refresh` on a GET skips the GitHub cache (the page's Refresh button).
-#[derive(Deserialize)]
-struct Refresh {
-    refresh: Option<String>,
-}
-
-impl Refresh {
-    fn apply(&self) {
-        if self.refresh.is_some() {
-            gh::clear_cache();
-        }
-    }
-}
-
 /// Adds `x-synced-at` (Unix seconds) when the handler used GitHub data: the time the
 /// oldest piece of it was fetched, so the UI can say "Synced 2 min ago".
 async fn synced_header(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
@@ -253,11 +256,7 @@ async fn connection(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
     })))
 }
 
-async fn repos(
-    State(s): State<Shared>,
-    Query(r): Query<Refresh>,
-) -> Result<Json<Vec<gh::Repo>>, ApiError> {
-    r.apply();
+async fn repos(State(s): State<Shared>) -> Result<Json<Vec<gh::Repo>>, ApiError> {
     let mut repos = gh::repos().await?;
     if s.auth.as_ref().is_some_and(|a| a.visiting().is_some()) {
         let visible = selected(&s).await?;
@@ -293,11 +292,7 @@ async fn ordered_projects(s: &AppState) -> Result<Vec<store::Project>, StoreErro
 }
 
 /// Numbers, failing CI and recent activity across the selected projects.
-async fn get_overview(
-    State(s): State<Shared>,
-    Query(r): Query<Refresh>,
-) -> Result<Json<Overview>, ApiError> {
-    r.apply();
+async fn get_overview(State(s): State<Shared>) -> Result<Json<Overview>, ApiError> {
     let repos: Vec<String> = ordered_projects(&s)
         .await?
         .into_iter()
@@ -476,36 +471,28 @@ async fn unselect_project(
 
 async fn project_activity(
     Path((owner, repo)): Path<(String, String)>,
-    Query(r): Query<Refresh>,
 ) -> Result<Json<Activity>, ApiError> {
-    r.apply();
     Ok(Json(activity::activity(&format!("{owner}/{repo}")).await?))
 }
 
 /// README, milestones and repo properties.
 async fn project_overview(
     Path((owner, repo)): Path<(String, String)>,
-    Query(r): Query<Refresh>,
 ) -> Result<Json<ProjectOverview>, ApiError> {
-    r.apply();
     Ok(Json(project::overview(&format!("{owner}/{repo}")).await?))
 }
 
 /// Latest pushes, issues, pull requests, releases and comments, newest first.
 async fn project_events(
     Path((owner, repo)): Path<(String, String)>,
-    Query(r): Query<Refresh>,
 ) -> Result<Json<Vec<Event>>, ApiError> {
-    r.apply();
     Ok(Json(events::events(&format!("{owner}/{repo}")).await?))
 }
 
 /// Releases with their files, and the repo's GitHub Packages.
 async fn project_releases(
     Path((owner, repo)): Path<(String, String)>,
-    Query(r): Query<Refresh>,
 ) -> Result<Json<Published>, ApiError> {
-    r.apply();
     Ok(Json(releases::published(&format!("{owner}/{repo}")).await?))
 }
 
@@ -687,11 +674,7 @@ fn image_type(path: &str) -> Option<&'static str> {
 }
 
 /// Open ideas across the selected projects.
-async fn list_ideas(
-    State(s): State<Shared>,
-    Query(r): Query<Refresh>,
-) -> Result<Json<Vec<Idea>>, ApiError> {
-    r.apply();
+async fn list_ideas(State(s): State<Shared>) -> Result<Json<Vec<Idea>>, ApiError> {
     let repos: Vec<String> = selected(&s).await?.into_iter().map(|p| p.repo).collect();
     Ok(Json(ideas::list(&repos).await?))
 }
@@ -760,9 +743,7 @@ async fn repo_labels(
 
 async fn issue_detail(
     Path((owner, repo, number)): Path<(String, String, u32)>,
-    Query(r): Query<Refresh>,
 ) -> Result<Json<IssueDetail>, ApiError> {
-    r.apply();
     Ok(Json(
         issues::detail(&format!("{owner}/{repo}"), number).await?,
     ))
@@ -794,11 +775,7 @@ async fn update_issue(
 }
 
 /// Issues of the selected projects by status.
-async fn get_board(
-    State(s): State<Shared>,
-    Query(r): Query<Refresh>,
-) -> Result<Json<Board>, ApiError> {
-    r.apply();
+async fn get_board(State(s): State<Shared>) -> Result<Json<Board>, ApiError> {
     let repos: Vec<String> = selected(&s).await?.into_iter().map(|p| p.repo).collect();
     Ok(Json(board::board(&repos).await?))
 }
@@ -813,10 +790,8 @@ struct CalendarQuery {
 /// What's due and what was released, merged or closed in the selected projects.
 async fn get_calendar(
     State(s): State<Shared>,
-    Query(r): Query<Refresh>,
     Query(q): Query<CalendarQuery>,
 ) -> Result<Json<Vec<Entry>>, ApiError> {
-    r.apply();
     let range = calendar::Range::parse(&q.from, &q.to).ok_or_else(|| {
         ApiError(
             StatusCode::BAD_REQUEST,
@@ -828,11 +803,7 @@ async fn get_calendar(
 }
 
 /// Milestones and releases per selected project, pinned projects first.
-async fn get_timeline(
-    State(s): State<Shared>,
-    Query(r): Query<Refresh>,
-) -> Result<Json<Vec<timeline::Project>>, ApiError> {
-    r.apply();
+async fn get_timeline(State(s): State<Shared>) -> Result<Json<Vec<timeline::Project>>, ApiError> {
     let repos: Vec<String> = ordered_projects(&s)
         .await?
         .into_iter()
@@ -901,10 +872,8 @@ struct NotificationsQuery {
 /// Notifications of the selected projects, newest first; unread only by default.
 async fn list_notifications(
     State(s): State<Shared>,
-    Query(r): Query<Refresh>,
     Query(q): Query<NotificationsQuery>,
 ) -> Result<Json<Vec<Notification>>, ApiError> {
-    r.apply();
     let repos: Vec<String> = selected(&s).await?.into_iter().map(|p| p.repo).collect();
     Ok(Json(notifications::list(&repos, q.all.is_some()).await?))
 }

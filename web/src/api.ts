@@ -9,7 +9,7 @@ const listeners = new Set<() => void>()
 function recordSync(url: string, res: Response) {
   const header = res.headers.get('x-synced-at')
   if (!header) return
-  syncedAt.set(url.replace(/[?&]refresh=1/, ''), Number(header) * 1000)
+  syncedAt.set(url, Number(header) * 1000)
   listeners.forEach((l) => l())
 }
 

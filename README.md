@@ -1,6 +1,6 @@
 # project-of-projects
 
-A local dashboard to curate and follow my GitHub projects. Design: [ARCHITECTURE.md](ARCHITECTURE.md).
+A dashboard to curate and follow my GitHub projects. It runs on your computer, and mine is online at https://projects.dereckan.com: anyone can look at the public projects, and only I can sign in. Design: [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Run it
 
@@ -25,6 +25,28 @@ $env:GH_TOKEN = gh auth token; docker compose up    # or: podman compose up
 Then open http://localhost:4321. Stop it with `docker compose down`.
 
 Compose pulls `ghcr.io/dereckan/project-of-projects:latest`; add `--build` to build from your checkout instead.
+
+## Run it online
+
+On Vercel, whose free plan is enough. `main` is deployed after CI passes.
+
+1. Create a private GitHub repo for the list of selected projects. It can be empty.
+2. Create a [GitHub OAuth app](https://github.com/settings/applications/new) with `https://<address>/api/auth/callback` as its callback URL.
+3. Create two tokens: a [classic one](https://github.com/settings/tokens/new) with only the `read:project` scope, and a [fine-grained one](https://github.com/settings/personal-access-tokens/new) that can only read the contents of the repo from step 1.
+4. Import this repo in Vercel and set these variables, for Production only:
+
+   | Variable | Value |
+   |---|---|
+   | `POP_OWNER` | Your GitHub login |
+   | `POP_GITHUB_CLIENT_ID`, `POP_GITHUB_CLIENT_SECRET` | From the OAuth app |
+   | `POP_STORE_REPO` | The private repo, as `owner/name` |
+   | `POP_PUBLIC_TOKEN` | The classic token |
+   | `POP_STORE_TOKEN` | The fine-grained token |
+   | `PORT` | `4321` |
+
+5. In the project's settings, add the address under Domains, and the `rust` and `web` checks under Build and Deployment → Deployment Checks.
+
+Without `POP_PUBLIC_TOKEN` there are no visitors, only the sign-in. Vercel takes uploads up to 4.5 MB; publish larger release files from your computer. More in [ARCHITECTURE.md](ARCHITECTURE.md#deployment-and-operations).
 
 ## Publish mods to Modrinth
 
