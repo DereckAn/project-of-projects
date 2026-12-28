@@ -45,8 +45,17 @@ On Vercel, whose free plan is enough. `main` is deployed after CI passes.
    | `PORT` | `4321` |
 
 5. In the project's settings, add the address under Domains, and the `rust` and `web` checks under Build and Deployment → Deployment Checks.
+6. Limit how fast people can ask, since GitHub counts it against your own 5000 requests an hour. Check what the last command shows before you confirm it:
+
+   ```bash
+   vercel link
+   vercel firewall rules add "API limit per visitor" --condition '{"type":"path","op":"pre","value":"/api/"}' --action rate_limit --rate-limit-requests 500 --rate-limit-window 600 --rate-limit-keys ip
+   vercel firewall publish
+   ```
 
 Without `POP_PUBLIC_TOKEN` there are no visitors, only the sign-in. Vercel takes uploads up to 4.5 MB; publish larger release files from your computer. More in [ARCHITECTURE.md](ARCHITECTURE.md#deployment-and-operations).
+
+The online dashboard has its own list of projects. To use the same one on your computer, start it there with `POP_STORE_REPO` set to the private repo too, with either way of running it.
 
 ## Publish mods to Modrinth
 
