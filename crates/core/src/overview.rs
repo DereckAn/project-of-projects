@@ -50,6 +50,9 @@ pub struct ProjectNumbers {
     pub numbers: Numbers,
     /// Commits on the default branch in each of [`Overview::weeks`].
     pub commits_by_week: Vec<u32>,
+    /// The default branch's last one that isn't a merge, as those only name a branch.
+    /// None for an empty repo.
+    pub last_commit: Option<Event>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -159,22 +162,25 @@ fn build(repos: &[String], raw: Vec<Repository>, weeks: Vec<String>) -> Overview
         if matches!(ci.as_deref(), Some("FAILURE" | "ERROR")) {
             out.failing_ci.push(repo.clone());
         }
+        let commits = target.history.map(|h| h.nodes).unwrap_or_default();
+        let commits: Vec<(bool, Event)> = commits
+            .into_iter()
+            .map(|c| (c.parents.total_count > 1, c.into_event(repo)))
+            .collect();
         out.projects.push(ProjectNumbers {
             repo: repo.clone(),
             ci,
             numbers,
             commits_by_week,
+            last_commit: (commits.iter().find(|(merge, _)| !merge))
+                .or(commits.first())
+                .map(|(_, c)| c.clone()),
         });
 
-        let commits = target.history.map(|h| h.nodes).unwrap_or_default();
         let mut activity: Vec<Event> = Vec::new();
-        activity.extend(
-            commits
-                .into_iter()
-                // A merge commit repeats its PR's "merged" entry.
-                .filter(|c| c.parents.total_count < 2)
-                .map(|c| c.into_event(repo)),
-        );
+        // A merge commit repeats its PR's "merged" entry.
+        let own = commits.into_iter().filter(|(merge, _)| !merge);
+        activity.extend(own.map(|(_, c)| c));
         let items = r.recent_issues.nodes.into_iter().map(|i| (i, false));
         let prs = r.recent_prs.nodes.into_iter().map(|p| (p, true));
         activity.extend(items.chain(prs).map(|(i, is_pr)| i.into_event(repo, is_pr)));
@@ -379,6 +385,9 @@ mod tests {
         assert_eq!(o.projects[1].commits_by_week, [0; WEEKS]);
         assert_eq!(o.projects[1].repo, "me/empty");
         assert_eq!(o.projects[1].ci, None);
+        let last = o.projects[0].last_commit.as_ref().unwrap();
+        assert_eq!(last.title, "fix");
+        assert!(o.projects[1].last_commit.is_none());
         let kinds: Vec<_> = o.activity.iter().map(|e| e.kind).collect();
         assert_eq!(
             kinds,

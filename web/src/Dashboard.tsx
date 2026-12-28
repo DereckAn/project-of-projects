@@ -18,7 +18,9 @@ import { AppShell, Notice, PageHeader, ProjectChip, RefreshButton } from '@/comp
 import { CardLink, DashboardCard } from '@/components/dashboard-card'
 import { CommitChart, ProgressChart } from '@/components/dashboard-charts'
 import { FilterSelect } from '@/components/filter-select'
+import { ListCard, ProjectsTable } from '@/components/overview-cards'
 import { PersonAvatar } from '@/components/person-avatar'
+import { StatusIcon } from '@/components/status-icon'
 import { WeekCalendar, WeekTimeline } from '@/components/week-cards'
 import { buttonVariants } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -26,11 +28,11 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useBoard } from '@/lib/board'
 import { monday, weekDays } from '@/lib/calendar'
 import { useEntries } from '@/lib/entries'
-import { linkTo } from '@/lib/issue'
+import { issueHref, linkTo } from '@/lib/issue'
 import { repoName } from '@/lib/project'
 import { cn, timeAgo } from '@/lib/utils'
 
-import { getJson, useMe, useNotifications, useNow } from './api'
+import { getJson, useIdeas, useMe, useNotifications, useNow } from './api'
 
 type Numbers = {
   openIssues: number
@@ -57,7 +59,7 @@ type Event = {
 // Matches overview::Overview in crates/core.
 type Overview = {
   totals: Numbers
-  projects: (Numbers & { repo: string; ci: string | null; commitsByWeek: number[] })[]
+  projects: (Numbers & { repo: string; ci: string | null; commitsByWeek: number[]; lastCommit: Event | null })[]
   failingCi: string[]
   /** First day of each week in `commitsByWeek`. */
   weeks: string[]
@@ -83,7 +85,10 @@ export default function Dashboard() {
   // Same data as the Board page: only its status tells what's in progress.
   const board = useBoard()
   const me = useMe()
-  const unread = useNotifications().data?.filter((n) => n.unread).length
+  const notifications = useNotifications()
+  const allUnread = notifications.data?.filter((n) => n.unread)
+  const unread = allUnread?.length
+  const ideas = useIdeas()
   const hour = new Date(useNow(60_000)).getHours()
   const [repo, setRepo] = useState('')
 
@@ -92,7 +97,9 @@ export default function Dashboard() {
   const attention = needsAttention(projects, o?.failingCi ?? [])
   const sum = (count: (p: Overview['projects'][number]) => number) => projects.reduce((n, p) => n + count(p), 0)
   const open = sum((p) => p.openIssues)
-  const inProgress = board.data?.cards.filter((c) => c.status === 'in-progress' && (!repo || c.repo === repo)).length
+  const inRepo = (i: { repo: string }) => !repo || i.repo === repo
+  const started = board.data?.cards.filter((c) => c.status === 'in-progress' && inRepo(c))
+  const inProgress = started?.length
   const weeks = o?.weeks ?? []
   const commits = weeks.map((_, i) => sum((p) => p.commitsByWeek[i]))
   const [previous, latest] = commits.slice(-2)
@@ -101,8 +108,8 @@ export default function Dashboard() {
   const percentDone = Math.round((closed / Math.max(closed + open, 1)) * 100)
   const week = weekDays(monday(new Date(useNow(60_000))))
   const calendar = useEntries(week)
-  const weekEntries = calendar.data?.filter((e) => !repo || e.repo === repo)
-  const error = overview.error ?? board.error ?? calendar.error
+  const weekEntries = calendar.data?.filter(inRepo)
+  const error = overview.error ?? board.error ?? calendar.error ?? notifications.error ?? ideas.error
   const firstName = me.data && (me.data.name?.split(' ')[0] ?? me.data.login)
 
   return (
@@ -228,15 +235,61 @@ export default function Dashboard() {
             )}
           </DashboardCard>
           <WeekCalendar week={week} entries={weekEntries} />
-          <DashboardCard title="Recent activity" description={scope}>
+          <div className="grid gap-4 md:grid-cols-2 xl:col-span-2 xl:grid-cols-3">
+            <ListCard
+              title="In progress"
+              count={(n) => (n === 1 ? '1 issue being worked on' : `${n} issues being worked on`)}
+              link={{ href: repo ? `/projects/${repo}?tab=issues` : '/issues', text: 'Issues' }}
+              empty="Nothing in progress."
+              items={started?.map((c) => ({
+                key: c.url,
+                icon: <StatusIcon status={c.status} />,
+                title: c.title,
+                about: `${repoName(c.repo)} #${c.number}`,
+                at: c.updatedAt,
+                link: { href: issueHref(c.repo, c.number) },
+              }))}
+            />
+            <ListCard
+              title="Unread"
+              count={(n) => (n === 1 ? '1 notification' : `${n} notifications`)}
+              link={{ href: '/inbox', text: 'Inbox' }}
+              empty="You're all caught up."
+              items={allUnread?.filter(inRepo).map((n) => ({
+                key: n.id,
+                icon: <span className="mx-1 size-1.5 rounded-full bg-brand" />,
+                title: n.title,
+                about: repoName(n.repo),
+                at: n.updatedAt,
+                link: linkTo(n.url),
+              }))}
+            />
+            <ListCard
+              title="Latest ideas"
+              count={(n) => (n === 1 ? '1 open idea' : `${n} open ideas`)}
+              link={{ href: repo ? `/projects/${repo}?tab=ideas` : '/ideas', text: 'Ideas' }}
+              empty="No ideas yet."
+              className="md:max-xl:col-span-2"
+              items={ideas.data?.filter(inRepo).map((i) => ({
+                key: i.url,
+                icon: <LightbulbIcon className="size-3.5 text-violet-400" />,
+                title: i.title,
+                about: `${repoName(i.repo)} #${i.number}`,
+                at: i.createdAt,
+                link: { href: issueHref(i.repo, i.number) },
+              }))}
+            />
+          </div>
+          <ProjectsTable projects={o && projects} />
+          <DashboardCard title="Needs attention" description="Failing CI and open pull requests" className="self-start">
+            {o ? <Attention items={attention} /> : <Loading />}
+          </DashboardCard>
+          <DashboardCard title="Recent activity" description={scope} className="xl:col-span-2">
             {o ? (
               <Activity events={o.activity.filter((e) => !repo || e.repo === repo).slice(0, RECENT)} />
             ) : (
               <Loading />
             )}
-          </DashboardCard>
-          <DashboardCard title="Needs attention" description="Failing CI and open pull requests" className="self-start">
-            {o ? <Attention items={attention} /> : <Loading />}
           </DashboardCard>
         </div>
       )}

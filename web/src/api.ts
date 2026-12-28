@@ -82,6 +82,23 @@ export function useNotifications() {
   })
 }
 
+// Matches ideas::Idea in crates/core.
+export type Idea = {
+  repo: string
+  number: number
+  title: string
+  body: string
+  url: string
+  createdAt: string
+  author: string | null
+  authorAvatar: string | null
+}
+
+/** Open ideas of the selected projects, newest first. */
+export function useIdeas() {
+  return useQuery({ queryKey: ['ideas'], queryFn: () => getJson<Idea[]>('/api/ideas') })
+}
+
 /** Clears the server's GitHub cache, then refetches every query on the page. */
 export async function refreshAll(queryClient: QueryClient) {
   await send('/api/refresh', 'POST')

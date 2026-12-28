@@ -15,19 +15,7 @@ import { issueHref } from '@/lib/issue'
 import { projectColor, repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
 
-import { getJson } from './api'
-
-// Matches ideas::Idea in crates/core.
-type Idea = {
-  repo: string
-  number: number
-  title: string
-  body: string
-  url: string
-  createdAt: string
-  author: string | null
-  authorAvatar: string | null
-}
+import { getJson, type Idea, useIdeas } from './api'
 
 type NewIdea = { number: number; url: string }
 
@@ -35,7 +23,7 @@ const date = (iso: string) => new Date(iso).toLocaleDateString()
 
 /** /ideas: open ideas across the selected projects, grouped by project. */
 export default function IdeasPage() {
-  const ideas = useQuery({ queryKey: ['ideas'], queryFn: () => getJson<Idea[]>('/api/ideas') })
+  const ideas = useIdeas()
   const projects = useQuery({ queryKey: ['projects'], queryFn: () => getJson<{ repo: string }[]>('/api/projects') })
   const repos = projects.data?.map((p) => p.repo) ?? []
   const [creating, setCreating] = useState(false)
