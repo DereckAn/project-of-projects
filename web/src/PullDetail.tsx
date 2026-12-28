@@ -198,7 +198,7 @@ function Checks({ p }: { p: PullDetail }) {
           .map((c, i) => {
             const [Icon, color] = RESULTS[c.result]
             return (
-              <li key={i} className="flex min-h-9 items-center gap-2.5 px-2 py-1 text-sm">
+              <li key={i} className="flex min-h-9 items-center gap-2.5 px-2 py-1 text-sm compact:min-h-7">
                 <Icon weight="fill" className={cn('size-4 shrink-0', color)} aria-label={c.result} />
                 <span className="min-w-0 break-words">
                   {c.workflow && <span className="text-muted-foreground">{c.workflow} / </span>}

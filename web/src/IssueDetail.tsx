@@ -197,7 +197,7 @@ function SubIssues({ repo, number, list }: { repo: string; number: number; list:
             <a
               href={issueHref(s.repo, s.number)}
               onClick={() => rememberList(list.map((l) => issueHref(l.repo, l.number)))}
-              className="flex min-h-9 items-center gap-2.5 rounded-[14px] px-2 py-1 text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex min-h-9 items-center gap-2.5 rounded-[14px] px-2 py-1 text-sm compact:min-h-7 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
             >
               <StatusIcon status={s.status} />
               <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground">#{s.number}</span>

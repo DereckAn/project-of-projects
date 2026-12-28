@@ -2,6 +2,7 @@ import { CircleIcon } from '@phosphor-icons/react'
 
 import { PeopleAvatars, PersonAvatar } from '@/components/person-avatar'
 import { Badge } from '@/components/ui/badge'
+import { formatDate } from '@/lib/calendar'
 import { issueHref, rememberList } from '@/lib/issue'
 
 // Matches activity::Issue in crates/core.
@@ -33,7 +34,7 @@ export function LabelBadge({ label }: { label: { name: string; color: string } }
 
 function IssueRow({ issue: i, onOpen }: { issue: Issue & { repo: string }; onOpen: () => void }) {
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 text-sm">
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 text-sm compact:py-1.5">
       <span className="flex min-w-0 flex-[1_1_12rem] flex-wrap items-center gap-1.5">
         <CircleIcon className="size-4 shrink-0 text-emerald-400" />
         <span className="w-12 shrink-0 font-mono text-xs text-muted-foreground">#{i.number}</span>
@@ -46,7 +47,7 @@ function IssueRow({ issue: i, onOpen }: { issue: Issue & { repo: string }; onOpe
       </span>
       <span className="text-xs text-muted-foreground">
         <PersonAvatar login={i.author} avatarUrl={i.authorAvatar} className="mr-1 inline-flex align-middle" />
-        {i.author ?? 'unknown'} · updated {new Date(i.updatedAt).toLocaleDateString()}
+        {i.author ?? 'unknown'} · updated {formatDate(i.updatedAt)}
       </span>
       <PeopleAvatars people={i.assignees} />
     </li>

@@ -16,6 +16,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { formatDate } from '@/lib/calendar'
 import { pullHref } from '@/lib/issue'
 import { repoName } from '@/lib/project'
 
@@ -81,7 +82,6 @@ type PullRequest = {
   authorAvatar: string | null
 }
 
-const date = (iso: string) => new Date(iso).toLocaleDateString()
 
 export default function ProjectPage({ repo }: { repo: string }) {
   const [creating, setCreating] = useState(false)
@@ -230,7 +230,7 @@ function Commits({ a }: { a: Activity }) {
           <Meta>
             <code className="font-mono">{c.oid.slice(0, 7)}</code>
             <PersonAvatar login={c.author} avatarUrl={c.authorAvatar} className="mx-0.5 inline-flex align-middle" />
-            {c.author ?? 'unknown'} · {date(c.committedDate)}
+            {c.author ?? 'unknown'} · {formatDate(c.committedDate)}
           </Meta>
           <Stat add={c.additions} del={c.deletions} />
         </Row>
@@ -333,7 +333,7 @@ function PullRequests({ a }: { a: Activity }) {
           </span>
           <Meta>
             <PersonAvatar login={p.author} avatarUrl={p.authorAvatar} className="mr-1 inline-flex align-middle" />
-            {p.author ?? 'unknown'} · updated {date(p.updatedAt)}
+            {p.author ?? 'unknown'} · updated {formatDate(p.updatedAt)}
           </Meta>
         </Row>
       ))}
@@ -420,7 +420,7 @@ function List({
 }
 
 function Row({ children }: { children: React.ReactNode }) {
-  return <li className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 text-sm">{children}</li>
+  return <li className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 text-sm compact:py-1.5">{children}</li>
 }
 
 function Meta({ children }: { children: React.ReactNode }) {

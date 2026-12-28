@@ -2,9 +2,9 @@
 
 import { useLayoutEffect, useRef, useState } from 'react'
 
-type SpringConfig = { stiffness: number; damping: number }
+import { reducedMotion } from '@/lib/settings'
 
-const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+type SpringConfig = { stiffness: number; damping: number }
 
 const ease = (t: number) => (t < 0.5 ? 16 * t ** 5 : 1 - (2 - 2 * t) ** 5 / 2)
 

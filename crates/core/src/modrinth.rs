@@ -176,6 +176,11 @@ fn known(what: &str, asked: &[String], all: &[String]) -> Result<(), String> {
     }
 }
 
+/// Whether `MODRINTH_TOKEN` is set to something that can be a token.
+pub fn has_token() -> bool {
+    token().is_ok()
+}
+
 fn token() -> Result<String, String> {
     let token = std::env::var("MODRINTH_TOKEN").unwrap_or_default();
     let token = token.trim();

@@ -1,4 +1,5 @@
 import { ProjectChip } from '@/components/app-shell'
+import { formatTime } from '@/lib/calendar'
 import { type Entry, entryLink, isDay, KINDS } from '@/lib/entries'
 import { repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
@@ -25,7 +26,7 @@ export function EntryList({ entries }: { entries: Entry[] }) {
                 <p className="text-xs text-muted-foreground">
                   {repoName(e.repo)}
                   {e.number !== null && ` #${e.number}`}
-                  {!isDay(e) && ` · ${new Date(e.at).toLocaleTimeString(undefined, { timeStyle: 'short' })}`}
+                  {!isDay(e) && ` · ${formatTime(e.at)}`}
                 </p>
               </div>
             </li>

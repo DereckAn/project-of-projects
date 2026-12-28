@@ -26,7 +26,7 @@ import { buttonVariants } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useBoard } from '@/lib/board'
-import { monday, weekDays } from '@/lib/calendar'
+import { formatDateTime, weekDays, weekStart } from '@/lib/calendar'
 import { useEntries } from '@/lib/entries'
 import { issueHref, linkTo } from '@/lib/issue'
 import { repoName } from '@/lib/project'
@@ -106,7 +106,7 @@ export default function Dashboard() {
   const scope = repo ? repoName(repo) : `${projects.length} ${projects.length === 1 ? 'project' : 'projects'}`
   const closed = sum((p) => p.closedIssues)
   const percentDone = Math.round((closed / Math.max(closed + open, 1)) * 100)
-  const week = weekDays(monday(new Date(useNow(60_000))))
+  const week = weekDays(weekStart(new Date(useNow(60_000))))
   const calendar = useEntries(week)
   const weekEntries = calendar.data?.filter(inRepo)
   const error = overview.error ?? board.error ?? calendar.error ?? notifications.error ?? ideas.error
@@ -393,7 +393,7 @@ function Attention({ items }: { items: AttentionItem[] }) {
   return (
     <List>
       {items.map(({ repo, href, icon, text }) => (
-        <li key={href} className="flex items-center gap-3 py-3 text-sm">
+        <li key={href} className="flex items-center gap-3 py-3 text-sm compact:py-1.5">
           <ProjectChip repo={repo} />
           <div className="min-w-0 flex-1">
             <a href={href} title={repo} className="block truncate font-medium hover:underline">
@@ -427,7 +427,7 @@ function Activity({ events }: { events: Event[] }) {
       {events.map((e) => {
         const [label, Icon, color] = EVENTS[e.kind]
         return (
-          <li key={`${e.kind} ${e.url}`} className="flex items-center gap-3 py-2.5 text-sm">
+          <li key={`${e.kind} ${e.url}`} className="flex items-center gap-3 py-2.5 text-sm compact:py-1.5">
             <Icon className={cn('size-4 shrink-0', color)} />
             <div className="min-w-0 flex-1">
               <a {...linkTo(e.url)} title={e.title} className="block truncate hover:underline">
@@ -443,7 +443,7 @@ function Activity({ events }: { events: Event[] }) {
             </div>
             <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
               <PersonAvatar login={e.author} avatarUrl={e.authorAvatar} />
-              <time dateTime={e.at} title={new Date(e.at).toLocaleString()}>
+              <time dateTime={e.at} title={formatDateTime(e.at)}>
                 {timeAgo(new Date(e.at).getTime(), now)}
               </time>
             </span>

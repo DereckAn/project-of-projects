@@ -7,6 +7,8 @@
 @import "@fontsource-variable/jetbrains-mono";
 
 @custom-variant dark (&:is(.dark *));
+/* The Compact rows setting, see web/src/lib/settings.ts. */
+@custom-variant compact (&:is([data-compact] *));
 
 @theme inline {
     --font-heading: var(--font-sans);
@@ -131,6 +133,15 @@
     overscroll-behavior: none;
     }
 }
+
+/* The Reduce motion setting, or the system asking for it. Charts check it on their own. */
+[data-reduce-motion] *,
+[data-reduce-motion] ::before,
+[data-reduce-motion] ::after {
+  animation: none !important;
+  transition: none !important;
+}
+
 /* HTML that GitHub rendered from Markdown (READMEs, issue bodies and comments). */
 @layer components {
   /* A native select that looks like the other fields. */

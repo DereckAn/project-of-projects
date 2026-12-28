@@ -7,6 +7,7 @@ import { buttonVariants } from '@/components/ui/button'
 import { PersonAvatar } from '@/components/person-avatar'
 import { Skeleton } from '@/components/ui/skeleton'
 
+import { formatDateTime } from '@/lib/calendar'
 import { repoName } from '@/lib/project'
 
 import { getJson } from './api'
@@ -79,7 +80,7 @@ function Diff({ diff }: { diff: CommitDiff }) {
               {diff.author}
             </span>
           )}
-          {diff.date && <span>{new Date(diff.date).toLocaleString()}</span>}
+          {diff.date && <span>{formatDateTime(diff.date)}</span>}
           <span>
             {diff.files.length} files <Stat add={diff.additions} del={diff.deletions} />
           </span>

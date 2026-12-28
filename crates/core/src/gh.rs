@@ -660,6 +660,59 @@ pub async fn viewer() -> Result<Viewer, GhError> {
     Ok(data.viewer)
 }
 
+/// What the dashboard needs from the login: the scope, what for, and the broader scopes
+/// that include it.
+const SCOPES: [(&str, &str, &[&str]); 5] = [
+    ("repo", "read and change your repos", &[]),
+    (
+        "read:org",
+        "read your organizations",
+        &["write:org", "admin:org"],
+    ),
+    ("project", "read and move issues on Project boards", &[]),
+    ("read:packages", "see packages", &["write:packages"]),
+    ("workflow", "initialize repos, when gh uses HTTPS", &[]),
+];
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MissingScope {
+    pub scope: &'static str,
+    pub why: &'static str,
+}
+
+/// The [`SCOPES`] the login lacks. None when its token doesn't say what it may do, as with
+/// fine-grained tokens.
+pub async fn missing_scopes() -> Result<Option<Vec<MissingScope>>, GhError> {
+    let headers = cached("scopes".into(), async {
+        // `gh auth status` can list scopes too, but as JSON only in newer versions.
+        let out = run(&["api", "--include", "user"], b"").await?;
+        if !out.status.success() {
+            return Err(rest_error(&String::from_utf8_lossy(&out.stderr)));
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        let headers: Vec<&str> = text.lines().take_while(|l| !l.is_empty()).collect();
+        Ok(Value::from(headers.join("\n")))
+    })
+    .await?;
+    Ok(missing_in(headers.as_str().unwrap_or_default()))
+}
+
+fn missing_in(headers: &str) -> Option<Vec<MissingScope>> {
+    let granted: Vec<&str> = headers
+        .lines()
+        .filter_map(|l| l.split_once(':'))
+        .find(|(name, _)| name.eq_ignore_ascii_case("x-oauth-scopes"))
+        .map(|(_, scopes)| scopes.split(',').map(str::trim).collect())?;
+    let missing = SCOPES
+        .iter()
+        .filter(|(scope, _, broader)| {
+            !granted.contains(scope) && !broader.iter().any(|b| granted.contains(b))
+        })
+        .map(|&(scope, why, _)| MissingScope { scope, why })
+        .collect();
+    Some(missing)
+}
+
 const REPO_METADATA: &str = r#"
 query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
@@ -768,6 +821,18 @@ mod tests {
         assert!(e.to_string().contains("gh auth refresh -s read:packages"));
         let v: Value = parse_rest(true, br#"{"sha":"abc"}"#, "").unwrap();
         assert_eq!(v["sha"], "abc");
+    }
+
+    #[test]
+    fn missing_scopes_from_headers() {
+        let missing = |headers| {
+            missing_in(headers).map(|m| m.into_iter().map(|s| s.scope).collect::<Vec<_>>())
+        };
+        // `admin:org` includes `read:org`.
+        let headers = "HTTP/2.0 200 OK\nX-Accepted-Oauth-Scopes: \nX-Oauth-Scopes: admin:org, gist, project, repo";
+        assert_eq!(missing(headers), Some(vec!["read:packages", "workflow"]));
+        assert_eq!(missing("X-Oauth-Scopes: ").map(|m| m.len()), Some(5));
+        assert_eq!(missing("HTTP/2.0 200 OK\nServer: github.com"), None);
     }
 
     #[tokio::test]

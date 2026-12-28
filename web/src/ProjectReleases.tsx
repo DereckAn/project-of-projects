@@ -14,6 +14,7 @@ import { NewReleaseDialog } from '@/components/new-release'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { formatDate } from '@/lib/calendar'
 import { fileSize } from '@/lib/utils'
 
 import { getJson } from './api'
@@ -44,7 +45,6 @@ type Package = {
   url: string
 }
 
-const date = (iso: string) => new Date(iso).toLocaleDateString()
 const count = (n: number, noun: string) => `${n.toLocaleString()} ${noun}${n === 1 ? '' : 's'}`
 
 /**
@@ -148,7 +148,7 @@ function ReleaseItem({ r, open }: { r: Release; open: boolean }) {
   const downloads = r.assets.reduce((sum, a) => sum + a.downloadCount, 0)
   return (
     <details open={open} className="group/release">
-      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-sm">
+      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-sm compact:py-1.5">
         <CaretDownIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-not-open/release:-rotate-90" />
         <span className="min-w-0 font-medium break-words">{r.name || r.tagName}</span>
         {r.name && r.name !== r.tagName && (
@@ -158,7 +158,7 @@ function ReleaseItem({ r, open }: { r: Release; open: boolean }) {
         {r.isDraft && <Badge variant="outline">draft</Badge>}
         <span className="w-full pl-7 text-xs text-muted-foreground tabular-nums sm:ml-auto sm:w-auto sm:pl-0">
           {r.assets.length > 0 && `${count(r.assets.length, 'file')} · ${count(downloads, 'download')} · `}
-          {r.publishedAt ? date(r.publishedAt) : 'unpublished'}
+          {r.publishedAt ? formatDate(r.publishedAt) : 'unpublished'}
         </span>
       </summary>
       <div className="border-t bg-muted/20 px-4 py-2">
@@ -201,7 +201,7 @@ function PackageItem({ p, repo }: { p: Package; repo: string }) {
         <Badge variant="secondary">{p.packageType}</Badge>
         {p.visibility !== 'public' && <Badge variant="outline">{p.visibility}</Badge>}
         <span className="w-full pl-7 text-xs text-muted-foreground tabular-nums sm:ml-auto sm:w-auto sm:pl-0">
-          {count(p.versionCount, 'version')} · updated {date(p.updatedAt)}
+          {count(p.versionCount, 'version')} · updated {formatDate(p.updatedAt)}
         </span>
       </div>
       {command ? (

@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { formatDate } from '@/lib/calendar'
 import { repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
 
@@ -65,7 +66,6 @@ function coverUrl(repo: Repo): string | null {
   return `/api/img/${repo.nameWithOwner}/${repo.cover.replace(/^\//, '')}`
 }
 
-const date = (iso: string) => new Date(iso).toLocaleDateString()
 
 const icon = (Icon: React.ComponentType<{ className?: string }>, color: string) => (
   <Icon className={cn('size-4', color)} />
@@ -428,7 +428,7 @@ function RepoRow({ repo, selected, pinned }: { repo: Repo; selected: boolean; pi
   const toggle = useToggle(repo, selected)
 
   return (
-    <li className="grid items-center gap-x-4 gap-y-2 px-4 py-3 text-sm lg:grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_6rem_7rem]">
+    <li className="grid items-center gap-x-4 gap-y-2 px-4 py-3 text-sm compact:py-1.5 lg:grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_6rem_7rem]">
       <div className="flex min-w-0 items-center gap-3">
         <ProjectChip repo={repo.nameWithOwner} />
         <div className="min-w-0">
@@ -453,7 +453,7 @@ function RepoRow({ repo, selected, pinned }: { repo: Repo; selected: boolean; pi
       <div>
         <HealthBadge ci={repo.ci} />
       </div>
-      <span className="text-muted-foreground tabular-nums">{date(repo.updatedAt)}</span>
+      <span className="text-muted-foreground tabular-nums">{formatDate(repo.updatedAt)}</span>
       <div className="flex justify-end gap-1">
         {repo.initialized ? (
           <Button
@@ -521,7 +521,7 @@ function RepoCard({ repo, selected, pinned }: { repo: Repo; selected: boolean; p
             <PublishedBadges repo={repo} />
           </div>
           <p className="flex items-center gap-1 text-xs text-muted-foreground">
-            Updated {date(repo.updatedAt)}
+            Updated {formatDate(repo.updatedAt)}
             {repo.isPrivate && (
               <>
                 {' · '}

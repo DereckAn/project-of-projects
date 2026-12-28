@@ -5,7 +5,7 @@ import { AppShell, Notice, PageHeader, RefreshButton } from '@/components/app-sh
 import { EntryList } from '@/components/entry-list'
 import { Segmented } from '@/components/segmented'
 import { Button } from '@/components/ui/button'
-import { addDays, dayKey, keyToDate, monthDays, weekDays } from '@/lib/calendar'
+import { addDays, dayKey, formatDay, formatRange, keyToDate, monthDays, weekDays, weekStart } from '@/lib/calendar'
 import { countText, type Entry, entryLink, groupEntries, kindOf, useEntries } from '@/lib/entries'
 import { projectCode, projectColor, repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
@@ -24,16 +24,15 @@ type View = (typeof VIEWS)[number]
 
 const monthStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), 1)
 
-/** The days on screen when `view` shows `day`: whole weeks, from Sunday. */
+/** The days on screen when `view` shows `day`: whole weeks. */
 function daysOf(view: View, day: Date): Date[] {
   if (view === 'month') return monthDays(monthStart(day))
-  return weekDays(addDays(day, -day.getDay()))
+  return weekDays(weekStart(day))
 }
 
 function periodLabel(view: View, days: Date[], shown: Date): string {
-  if (view === 'month') return shown.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
-  const format = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
-  return format.formatRange(days[0], days[6])
+  if (view === 'month') return formatDay(shown, { month: 'long', year: 'numeric' })
+  return formatRange(days[0], days[6], { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
 /** /calendar: what's due and what was released, merged or closed in the selected projects. */
@@ -124,7 +123,7 @@ export default function CalendarPage() {
                 className="grid grid-cols-7 border-b text-xs leading-7 font-medium text-muted-foreground *:px-2"
               >
                 {days.slice(0, 7).map((d) => (
-                  <span key={d.getDay()}>{d.toLocaleDateString(undefined, { weekday: 'short' })}</span>
+                  <span key={d.getDay()}>{formatDay(d, { weekday: 'short' })}</span>
                 ))}
               </div>
               <div
@@ -165,7 +164,7 @@ function DayButton({
   onSelect,
   children,
 }: DayProps & { children?: React.ReactNode }) {
-  const label = day.toLocaleDateString(undefined, { dateStyle: 'full' })
+  const label = formatDay(day, { dateStyle: 'full' })
   return (
     <button
       type="button"
@@ -261,7 +260,7 @@ function DayColumn(props: DayProps) {
   const { day, entries, selected } = props
   return (
     <section
-      aria-label={day.toLocaleDateString(undefined, { dateStyle: 'full' })}
+      aria-label={formatDay(day, { dateStyle: 'full' })}
       data-selected={selected}
       className={cn('min-w-0', selected && SELECTED)}
     >
@@ -273,7 +272,7 @@ function DayColumn(props: DayProps) {
       >
         <DayButton {...props}>
           <span className="font-medium text-muted-foreground">
-            {day.toLocaleDateString(undefined, { weekday: 'short' })}
+            {formatDay(day, { weekday: 'short' })}
           </span>
         </DayButton>
       </header>
@@ -313,7 +312,7 @@ function DayDetail({ day, entries, loading }: { day: Date; entries: Entry[]; loa
     >
       <header className="px-5 pt-5 pb-4">
         <h2 className="text-[14px] leading-[22px] font-semibold">
-          {day.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}
+          {formatDay(day, { weekday: 'long', month: 'short', day: 'numeric' })}
         </h2>
         <p className="text-xs text-muted-foreground">
           {loading

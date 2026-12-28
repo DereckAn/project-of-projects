@@ -11,6 +11,7 @@ import {
 import { Notice } from '@/components/app-shell'
 import { PersonAvatar } from '@/components/person-avatar'
 import { Skeleton } from '@/components/ui/skeleton'
+import { formatDateTime } from '@/lib/calendar'
 import { linkTo } from '@/lib/issue'
 import { groupByDay, timeAgo } from '@/lib/utils'
 
@@ -90,7 +91,7 @@ function EventRow({ e, now }: { e: Event; now: number }) {
   const [label, SubjectIcon] = SUBJECTS[e.subject]
   const Icon = e.action === 'commented on' ? ChatCircleIcon : SubjectIcon
   return (
-    <li className="flex items-center gap-3 px-4 py-2.5 text-sm">
+    <li className="flex items-center gap-3 px-4 py-2.5 text-sm compact:py-1.5">
       <Icon className="size-4 shrink-0 text-muted-foreground" />
       <PersonAvatar login={e.actor} avatarUrl={e.avatarUrl} className="shrink-0" />
       <div className="min-w-0 flex-1">
@@ -104,7 +105,7 @@ function EventRow({ e, now }: { e: Event; now: number }) {
       </div>
       <time
         dateTime={e.createdAt}
-        title={new Date(e.createdAt).toLocaleString()}
+        title={formatDateTime(e.createdAt)}
         className="shrink-0 text-xs text-muted-foreground"
       >
         {timeAgo(new Date(e.createdAt).getTime(), now)}

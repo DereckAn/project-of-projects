@@ -6,6 +6,7 @@ import {
   ChartPieSliceIcon,
   ClockCounterClockwiseIcon,
   FolderIcon,
+  GearSixIcon,
   KanbanIcon,
   LightbulbIcon,
   MagnifyingGlassIcon,
@@ -38,6 +39,7 @@ import {
   SidebarTrigger,
 } from '@/components/ui/sidebar'
 import { getJson, refreshAll, useMe, useNotifications, useNow, useSyncedAt } from '@/api'
+import { formatDateTime } from '@/lib/calendar'
 import { projectCode, projectColor, repoName } from '@/lib/project'
 import { cn, timeAgo } from '@/lib/utils'
 
@@ -85,7 +87,7 @@ function SyncedIndicator() {
   return (
     <span
       className="hidden items-center gap-1.5 text-xs text-muted-foreground sm:flex"
-      title={new Date(synced).toLocaleString()}
+      title={formatDateTime(synced)}
     >
       <ClockCounterClockwiseIcon className="size-3.5" />
       Synced {timeAgo(synced, now)}
@@ -126,7 +128,7 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
   const notifications = useNotifications()
 
   const nav: NavItem[] = [
-    { href: '/', label: 'Dashboard', icon: ChartPieSliceIcon, active: path === '/', badge: undefined },
+    { href: '/dashboard', label: 'Dashboard', icon: ChartPieSliceIcon, active: path === '/dashboard', badge: undefined },
     {
       href: '/inbox',
       label: 'Inbox',
@@ -182,7 +184,7 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
     <Sidebar variant="inset">
       <SidebarHeader className="flex-row items-center gap-1 px-2 pt-3.5 pb-2.5">
         <a
-          href="/"
+          href="/dashboard"
           className="flex min-w-0 flex-1 items-center gap-2 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">
@@ -234,6 +236,14 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
       </SidebarContent>
 
       <SidebarFooter>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton isActive={path === '/settings'} render={<a href="/settings" />}>
+              <GearSixIcon weight={path === '/settings' ? 'fill' : 'regular'} />
+              <span>Settings</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
         {me.data && (
           <SidebarMenu>
             <SidebarMenuItem>

@@ -6,6 +6,7 @@ import { ProjectChip } from '@/components/app-shell'
 import { CardLink, DashboardCard } from '@/components/dashboard-card'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { formatDateTime } from '@/lib/calendar'
 import { repoName } from '@/lib/project'
 import { cn, timeAgo } from '@/lib/utils'
 
@@ -53,7 +54,7 @@ export function ListCard({
             <a
               {...i.link}
               title={i.title}
-              className="flex items-center gap-3 rounded-[14px] p-2 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex items-center gap-3 rounded-[14px] p-2 outline-none compact:py-1 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className="flex w-3.5 shrink-0 justify-center">{i.icon}</span>
               <span className="min-w-0 flex-1">
@@ -146,7 +147,7 @@ export function ProjectsTable({ projects }: { projects: Project[] | undefined })
                 const [label, dot, color] = health(p.ci)
                 return (
                   // The name's link covers the row.
-                  <tr key={p.repo} className="relative hover:bg-muted/50 *:h-14 *:px-3">
+                  <tr key={p.repo} className="relative hover:bg-muted/50 *:h-14 *:px-3 compact:*:h-10">
                     <td className="w-full max-w-0 pl-4!">
                       <div className="flex items-center gap-2.5">
                         <ProjectChip repo={p.repo} />
@@ -186,7 +187,7 @@ export function ProjectsTable({ projects }: { projects: Project[] | undefined })
                     </td>
                     <td className="text-xs whitespace-nowrap text-muted-foreground">
                       {p.lastCommit && (
-                        <time dateTime={p.lastCommit.at} title={new Date(p.lastCommit.at).toLocaleString()}>
+                        <time dateTime={p.lastCommit.at} title={formatDateTime(p.lastCommit.at)}>
                           {timeAgo(new Date(p.lastCommit.at).getTime(), now)}
                         </time>
                       )}

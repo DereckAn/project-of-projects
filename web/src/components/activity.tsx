@@ -2,6 +2,7 @@ import { useNow } from '@/api'
 import { LabelBadge } from '@/components/issue-row'
 import { Markdown } from '@/components/markdown'
 import { PersonAvatar } from '@/components/person-avatar'
+import { formatDateTime } from '@/lib/calendar'
 import { closedAs, linkTo } from '@/lib/issue'
 import { timeAgo } from '@/lib/utils'
 
@@ -56,7 +57,7 @@ function Entry({ t, now }: { t: TimelineItem; now: number }) {
   const time = (
     <time
       dateTime={t.createdAt}
-      title={new Date(t.createdAt).toLocaleString()}
+      title={formatDateTime(t.createdAt)}
       className="ml-auto shrink-0 text-subtle"
     >
       {timeAgo(new Date(t.createdAt).getTime(), now)}
