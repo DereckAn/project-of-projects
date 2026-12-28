@@ -3,31 +3,45 @@ import { useState } from 'react'
 
 import { Notice } from '@/components/app-shell'
 import { LabelBadge } from '@/components/issue-row'
-import { Button } from '@/components/ui/button'
+import { type Status } from '@/components/status-icon'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { getJson } from '@/api'
+import { getJson, send } from '@/api'
 import { issueHref } from '@/lib/issue'
 import { repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
 
-/** Creates an issue in `repo`, then goes to its page. Closing it keeps the draft. */
+/**
+ * Creates an issue in `repo`, or in the one chosen from `repos`, then goes to its page.
+ * With `status` it goes on the project board with that status, and `onCreated` runs
+ * instead. Closing it keeps the draft.
+ */
 export function NewIssueDialog({
-  repo,
+  repo: initialRepo,
+  repos = [initialRepo],
+  status,
+  onCreated,
   open,
   setOpen,
 }: {
   repo: string
+  repos?: string[]
+  status?: Status
+  onCreated?: () => void
   open: boolean
   setOpen: (open: boolean) => void
 }) {
+  const [repo, setRepo] = useState(initialRepo)
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
   const [chosen, setChosen] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** Created, but something after that failed. */
+  const [created, setCreated] = useState<{ number: number; href: string } | null>(null)
   const labels = useQuery({
     queryKey: ['labels', repo],
     queryFn: () => getJson<{ name: string; color: string }[]>(`/api/projects/${repo}/labels`),
@@ -36,6 +50,8 @@ export function NewIssueDialog({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
+    // Enter submits too, when the button is gone.
+    if (created) return
     setSaving(true)
     setError(null)
     try {
@@ -46,6 +62,16 @@ export function NewIssueDialog({
       })
       if (!res.ok) throw new Error(await res.text())
       const { number } = await res.json()
+      if (status) {
+        try {
+          await send(`/api/projects/${repo}/issues/${number}/status`, 'PUT', { status })
+        } catch (err) {
+          // It exists now, so trying again would create it twice.
+          setCreated({ number, href: issueHref(repo, number) })
+          throw new Error(`Created as #${number}, but its status couldn't be set: ${(err as Error).message}`)
+        }
+      }
+      if (onCreated) return onCreated()
       // Stays disabled while the page loads, so a second click can't create a duplicate.
       window.location.href = issueHref(repo, number)
     } catch (err) {
@@ -61,9 +87,30 @@ export function NewIssueDialog({
     <Dialog open={open} onOpenChange={(value) => setOpen(value)}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>New issue in {repoName(repo)}</DialogTitle>
+          <DialogTitle>New issue{repos.length === 1 && ` in ${repoName(repo)}`}</DialogTitle>
         </DialogHeader>
         <form onSubmit={submit} className="flex min-w-0 flex-col gap-4">
+          {repos.length > 1 && (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="issue-repo">Project</Label>
+              <select
+                id="issue-repo"
+                value={repo}
+                onChange={(e) => {
+                  setRepo(e.target.value)
+                  // Each repo has its own labels.
+                  setChosen([])
+                }}
+                className="h-8 field-select text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+              >
+                {repos.map((r) => (
+                  <option key={r} value={r}>
+                    {repoName(r)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="issue-title">Title</Label>
             <Input
@@ -112,9 +159,15 @@ export function NewIssueDialog({
               <Notice tone="error">{error}</Notice>
             </div>
           )}
-          <Button type="submit" disabled={saving || !title.trim()} className="self-end">
-            {saving ? 'Creating…' : 'Create issue'}
-          </Button>
+          {created ? (
+            <a href={created.href} className={cn(buttonVariants(), 'self-end')}>
+              Open #{created.number}
+            </a>
+          ) : (
+            <Button type="submit" disabled={saving || !title.trim()} className="self-end">
+              {saving ? 'Creating…' : 'Create issue'}
+            </Button>
+          )}
         </form>
       </DialogContent>
     </Dialog>
