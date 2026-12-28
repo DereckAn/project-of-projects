@@ -66,7 +66,7 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 
 ### Key flows
 
-**Dashboard (`/`).** `GET /api/overview` → a strip of numbers, commits per week for the last 26 weeks, a "needs attention" list (failing default-branch CI, then projects with open PRs) and recent activity. `GET /api/board` adds what's in progress, for the progress graph. `GET /api/calendar` fills two cards about this week, Monday to Sunday: a small timeline with one bar per project over the days with something due, released, merged, closed or in progress, and a week calendar that lists the chosen day. The Calendar page shares their parts in `web/src/lib/entries.ts`. One project filter applies to everything on the page. The charts are Baby UI's Line Chart with Chart Brush and Ring Chart, reduced to what the page uses, in `web/src/components/charts/`. New cards use `DashboardCard`.
+**Dashboard (`/`).** `GET /api/overview` → a strip of numbers, commits per week for the last 26 weeks, a "needs attention" list (failing default-branch CI, then projects with open PRs) and recent activity. `GET /api/board` adds what's in progress, for the progress graph. `GET /api/calendar` fills two cards about this week, Monday to Sunday: a small timeline with one bar per project over the days with something due, released, merged, closed or in progress, and a week calendar that lists the chosen day. The Calendar page shares their parts in `web/src/lib/entries.ts`. A projects table (progress, CI, last commit, open issues) can be searched, and three lists show the first items of the Issues, Inbox and Ideas pages, from the same data as those. One project filter applies to everything on the page. The charts are Baby UI's Line Chart with Chart Brush and Ring Chart, reduced to what the page uses, in `web/src/components/charts/`. New cards use `DashboardCard`.
 
 **Inbox (`/inbox`).** `GET /api/notifications?all` → All / Unread / Mentions tabs grouped by day, with a detail pane. The sidebar's unread badge uses the same query. Marking as read updates GitHub first, then the page.
 
@@ -152,7 +152,7 @@ pinned = true           # optional, shows first
 | Route | Returns |
 |---|---|
 | `GET /api/repos` | All my repos + `initialized` flag, `initPr` (the open pull request that initializes it), cover path, metadata `status`, open/closed issue counts, default-branch CI state, latest release (tag, date, downloads) and package types (null when packages can't be read) |
-| `GET /api/overview` | Open and closed issues, ideas, open PRs and commits in the last 7 days, in total and per selected project; each project's commits in the last 26 weeks; projects with failing default-branch CI; the 15 latest commits, issues and PRs of each project |
+| `GET /api/overview` | Open and closed issues, ideas, open PRs and commits in the last 7 days, in total and per selected project; each project's CI state, last commit (merges skipped) and commits in the last 26 weeks; projects with failing default-branch CI; the 15 latest commits, issues and PRs of each project |
 | `POST /api/refresh` | Clears the GitHub cache (the Refresh button); responses built from GitHub data carry `x-synced-at` (Unix seconds of the oldest data used) |
 | `GET /api/projects` | Selected projects with summary stats |
 | `POST /api/projects` `{repo}` | Select (400 if not initialized) |
