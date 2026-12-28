@@ -27,7 +27,10 @@ updatedAt
 author { login avatarUrl }
 assignees(first: 5) { nodes { login avatarUrl } }
 labels(first: 10) { nodes { name color } }
-milestone { dueOn }"#;
+milestone { dueOn }
+body
+comments { totalCount }
+subIssuesSummary { total completed }"#;
 
 pub(crate) const ITEMS: &str = r#"
 id
@@ -70,6 +73,10 @@ pub struct Card {
     pub status: Status,
     /// Its milestone's due date. A day: only the date part counts.
     pub due_on: Option<String>,
+    /// The first line of its description that says something.
+    pub summary: Option<String>,
+    pub comments: u32,
+    pub sub_issues: SubIssues,
     /// Whether the repo has a board; without one, nothing can be In Progress.
     pub has_board: bool,
 }
@@ -90,11 +97,27 @@ struct Open {
     nodes: Vec<OpenIssue>,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct SubIssues {
+    pub total: u32,
+    pub completed: u32,
+}
+
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct BoardIssue {
     #[serde(flatten)]
     issue: raw::Issue,
     milestone: Option<DueOn>,
+    body: String,
+    comments: Count,
+    sub_issues_summary: SubIssues,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Count {
+    total_count: u32,
 }
 
 #[derive(Deserialize)]
@@ -217,14 +240,17 @@ fn build(repos: Vec<Repo>) -> Board {
         if r.open.total_count > r.open.nodes.len() {
             truncated.push(r.name_with_owner.clone());
         }
-        let mut add = |BoardIssue { issue, milestone }, status| {
+        let mut add = |i: BoardIssue, status| {
             cards.push(Card {
                 issue: RepoIssue {
                     repo: r.name_with_owner.clone(),
-                    issue: issue.into(),
+                    issue: i.issue.into(),
                 },
                 status,
-                due_on: milestone.and_then(|m| m.due_on),
+                due_on: i.milestone.and_then(|m| m.due_on),
+                summary: summary(&i.body),
+                comments: i.comments.total_count,
+                sub_issues: i.sub_issues_summary,
                 has_board: board.is_some(),
             })
         };
@@ -238,6 +264,28 @@ fn build(repos: Vec<Repo>) -> Board {
     }
     cards.sort_by(|a, b| b.issue.issue.updated_at.cmp(&a.issue.issue.updated_at));
     Board { cards, truncated }
+}
+
+/// The first line of a Markdown text that isn't a heading, a comment, an image or a rule,
+/// without its list or quote marks, bold and code marks. At most 200 characters.
+fn summary(body: &str) -> Option<String> {
+    let skip = ["#", "<", "![", "---", "```", "|"];
+    let marks = ["- [ ] ", "- [x] ", "- ", "* ", "> "];
+    let line = body
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty() && !skip.iter().any(|s| l.starts_with(s)))?;
+    let line = marks
+        .iter()
+        .find_map(|m| line.strip_prefix(m))
+        .unwrap_or(line);
+    Some(
+        line.replace("**", "")
+            .replace('`', "")
+            .chars()
+            .take(200)
+            .collect(),
+    )
 }
 
 /// Sets the status of an issue on its repo's board, adding it there first if needed, and
@@ -359,7 +407,9 @@ mod tests {
             json!({ "number": n, "title": "t", "url": "u", "createdAt": "c",
                     "updatedAt": n.to_string(), "author": null,
                     "assignees": { "nodes": [] }, "labels": { "nodes": [] },
-                    "milestone": { "dueOn": "2026-12-31" } })
+                    "milestone": { "dueOn": "2026-12-31" }, "body": "## Goal\nShip it",
+                    "comments": { "totalCount": 3 },
+                    "subIssuesSummary": { "total": 4, "completed": 1 } })
         };
         let open = |n: u32, items: Value| {
             let mut i = issue(n);
@@ -425,7 +475,26 @@ mod tests {
                 json!([1, "me/app", "todo", true]),
             ]
         );
-        assert_eq!(board["cards"][0]["dueOn"], "2026-12-31");
+        let card = &board["cards"][0];
+        assert_eq!(card["dueOn"], "2026-12-31");
+        assert_eq!(card["summary"], "Ship it");
+        assert_eq!(card["comments"], 3);
+        assert_eq!(card["subIssues"], json!({ "total": 4, "completed": 1 }));
         assert_eq!(board["truncated"], json!(["me/app"]));
+    }
+
+    #[test]
+    fn summary_is_the_first_line_that_says_something() {
+        let of = |body| summary(body).unwrap_or_default();
+        assert_eq!(
+            of("## Goal\r\n\r\nSee **every** `repo`.\nMore"),
+            "See every repo."
+        );
+        assert_eq!(
+            of("<!-- template -->\n![shot](a.png)\n- [ ] First task"),
+            "First task"
+        );
+        assert_eq!(of(&"é".repeat(300)).chars().count(), 200);
+        assert_eq!(summary("# Only a title\n\n---"), None);
     }
 }

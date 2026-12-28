@@ -1,23 +1,28 @@
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { CalendarBlankIcon, ChatCircleIcon, ListChecksIcon, PlusIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 
-import { AppShell, Notice, PageHeader, ProjectChip, RefreshButton } from '@/components/app-shell'
+import { AppShell, Notice, PageHeader, RefreshButton } from '@/components/app-shell'
 import { FilterSelect } from '@/components/filter-select'
 import { LabelBadge } from '@/components/issue-row'
-import { PeopleAvatars } from '@/components/person-avatar'
-import { type Status } from '@/components/status-icon'
+import { NewIssueDialog } from '@/components/new-issue'
+import { PeopleAvatars, PersonAvatar } from '@/components/person-avatar'
+import { type Status, StatusIcon } from '@/components/status-icon'
+import { Button } from '@/components/ui/button'
+import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from '@/components/ui/menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { type Board, BOARD_KEY, type Card, useBoard } from '@/lib/board'
+import { dayKey, dueKey, keyToDate } from '@/lib/calendar'
 import { issueHref } from '@/lib/issue'
-import { repoName } from '@/lib/project'
-import { cn } from '@/lib/utils'
+import { projectCode, projectColor, repoName } from '@/lib/project'
+import { cn, timeAgo } from '@/lib/utils'
 
-import { send } from './api'
+import { getJson, send, useNow } from './api'
 
-const COLUMNS: [Status, string, string][] = [
-  ['todo', 'Todo', 'bg-muted-foreground'],
-  ['in-progress', 'In Progress', 'bg-amber-400'],
-  ['done', 'Done', 'bg-emerald-400'],
+const COLUMNS: [Status, string][] = [
+  ['todo', 'Todo'],
+  ['in-progress', 'In progress'],
+  ['done', 'Done'],
 ]
 
 /** /board: issues of the selected projects by status. Dragging a card changes it on GitHub. */
@@ -29,9 +34,17 @@ export default function BoardPage() {
   const [saving, setSaving] = useState<ReadonlySet<string>>(new Set())
   const [error, setError] = useState<string | null>(null)
 
+  const [person, setPerson] = useState<string | null>(null)
+  /** The column a new issue goes in, while its form is open. */
+  const [creating, setCreating] = useState<Status | null>(null)
+  const now = useNow(60_000)
+  const projects = useQuery({ queryKey: ['projects'], queryFn: () => getJson<{ repo: string }[]>('/api/projects') })
+
   const cards = board.data?.cards ?? []
-  const repos = [...new Set(cards.map((c) => c.repo))].sort((a, b) => a.localeCompare(b))
-  const shown = cards.filter((c) => !repo || c.repo === repo)
+  const repos = projects.data?.map((p) => p.repo) ?? []
+  const inRepo = cards.filter((c) => !repo || c.repo === repo)
+  const people = [...new Map(cards.flatMap((c) => c.assignees).map((a) => [a.login, a])).values()]
+  const shown = inRepo.filter((c) => !person || c.assignees.some((a) => a.login === person))
 
   const setStatus = (url: string, status: Status) =>
     queryClient.setQueryData<Board>(
@@ -61,21 +74,64 @@ export default function BoardPage() {
     }
   }
 
+  function closeForm() {
+    setCreating(null)
+    queryClient.invalidateQueries({ queryKey: BOARD_KEY })
+  }
+
   return (
     <AppShell title="Board" actions={<RefreshButton />}>
       <PageHeader
         title="Board"
-        description="Drag a card to change its status on GitHub. Moving it to Done closes the issue, moving it out reopens it."
+        description="Drag a card to change its status on GitHub. Done closes the issue."
         action={
-          <FilterSelect name="Project" all="All projects" value={repo} onChange={setRepo}>
-            {repos.map((r) => (
-              <option key={r} value={r}>
-                {repoName(r)}
-              </option>
-            ))}
-          </FilterSelect>
+          repos.length > 0 && (
+            <Button onClick={() => setCreating('todo')}>
+              <PlusIcon /> New issue
+            </Button>
+          )
         }
       />
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <FilterSelect name="Project" all="All projects" value={repo} onChange={setRepo}>
+          {repos.map((r) => (
+            <option key={r} value={r}>
+              {repoName(r)}
+            </option>
+          ))}
+        </FilterSelect>
+        {people.length > 0 && (
+          <div role="group" aria-label="Assignee" className="flex -space-x-2 pl-1">
+            {people.map((p) => (
+              <button
+                key={p.login}
+                type="button"
+                aria-pressed={p.login === person}
+                aria-label={`Assigned to ${p.login}`}
+                title={p.login === person ? 'Show everyone' : `Only ${p.login}`}
+                onClick={() => setPerson(p.login === person ? null : p.login)}
+                className={cn(
+                  'rounded-full outline-none hover:z-10 focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring aria-pressed:z-10 aria-pressed:ring-2 aria-pressed:ring-brand',
+                  person && p.login !== person && 'opacity-50',
+                )}
+              >
+                <PersonAvatar login={p.login} avatarUrl={p.avatarUrl} className="size-7!" />
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      {creating && (
+        <NewIssueDialog
+          key={creating}
+          repo={repo || repos[0]}
+          repos={repo ? [repo] : repos}
+          status={creating}
+          open
+          setOpen={(open) => !open && closeForm()}
+          onCreated={closeForm}
+        />
+      )}
       {error && (
         <div role="alert" className="mb-4">
           <Notice tone="error">{error}</Notice>
@@ -83,8 +139,9 @@ export default function BoardPage() {
       )}
       {board.isError && <Notice tone="error">{board.error.message}</Notice>}
       {!board.isError && (
-        <div className="-mx-2 flex snap-x gap-3 overflow-x-auto px-2 pb-2">
-          {COLUMNS.map(([status, name, dot]) => {
+        // Fits the window, with each column scrolling: 15.375rem is what's above and below.
+        <div className="-mx-2 flex h-[calc(100svh-15.375rem)] min-h-96 snap-x scroll-px-2 gap-3 overflow-x-auto px-2 py-px">
+          {COLUMNS.map(([status, name]) => {
             const list = shown.filter((c) => c.status === status)
             return (
               <section
@@ -99,26 +156,39 @@ export default function BoardPage() {
                   setDragged(null)
                 }}
                 className={cn(
-                  'w-72 shrink-0 snap-start rounded-2xl bg-panel p-1 ring-1 ring-border lg:w-auto lg:flex-1 lg:basis-0',
+                  'flex w-72 shrink-0 snap-start flex-col rounded-2xl bg-panel p-1 ring-1 ring-border lg:w-auto lg:min-w-0 lg:flex-1 lg:basis-0',
                   dragged && dragged.status !== status && 'ring-primary/50',
                 )}
               >
-                <h2 className="flex items-center gap-2 px-2 py-1.5 text-sm font-medium">
-                  <span className={cn('size-2 rounded-full', dot)} />
-                  {name}
-                  {board.data && <span className="text-muted-foreground tabular-nums">{list.length}</span>}
-                </h2>
-                {status === 'done' && (
-                  <p className="px-2 pb-1.5 text-xs text-muted-foreground">The last 10 closed per project.</p>
-                )}
+                <header className="flex h-9 shrink-0 items-center gap-2 pr-1 pl-2.5">
+                  <StatusIcon status={status} />
+                  <h2 className="text-sm font-medium">{name}</h2>
+                  {board.data && <span className="text-xs text-muted-foreground tabular-nums">{list.length}</span>}
+                  {status === 'done' && (
+                    <span className="truncate text-xs text-subtle">last 10 closed per project</span>
+                  )}
+                  {repos.length > 0 && (
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={`New issue in ${name}`}
+                      title={`New issue in ${name}`}
+                      className="ml-auto"
+                      onClick={() => setCreating(status)}
+                    >
+                      <PlusIcon />
+                    </Button>
+                  )}
+                </header>
                 {board.isPending ? (
                   <Skeleton className="h-24 rounded-lg" />
                 ) : (
-                  <ul className="flex flex-col gap-2">
+                  <ul className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-y-contain [scrollbar-width:none]">
                     {list.map((c) => (
                       <CardItem
                         key={c.url}
                         card={c}
+                        now={now}
                         saving={saving.has(c.url)}
                         onDrag={setDragged}
                         onMove={(to) => move(c, to)}
@@ -143,15 +213,18 @@ export default function BoardPage() {
 
 function CardItem({
   card: c,
+  now,
   saving,
   onDrag,
   onMove,
 }: {
   card: Card
+  now: number
   saving: boolean
   onDrag: (card: Card | null) => void
   onMove: (status: Status) => void
 }) {
+  const late = c.dueOn && c.status !== 'done' && dueKey(c.dueOn) < dayKey(new Date(now))
   return (
     <li
       draggable={!saving}
@@ -163,42 +236,80 @@ function CardItem({
       }}
       onDragEnd={() => onDrag(null)}
       className={cn(
-        'flex cursor-grab flex-col gap-2 rounded-xl bg-card p-3 text-sm ring-1 ring-border active:cursor-grabbing',
+        'cursor-grab rounded-[14px] border bg-card p-3 text-xs text-muted-foreground active:cursor-grabbing',
         saving && 'opacity-60',
       )}
     >
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <ProjectChip repo={c.repo} className="h-5 w-8 text-[9px]" />
-        <span className="min-w-0 truncate">{repoName(c.repo)}</span>
+      <div className="mb-1 flex h-4 items-center gap-2">
         <span className="font-mono">#{c.number}</span>
+        <time dateTime={c.createdAt} title={`Opened ${new Date(c.createdAt).toLocaleString()}`} className="ml-auto text-subtle">
+          {timeAgo(new Date(c.createdAt).getTime(), now)}
+        </time>
+        {/* The way to move a card by keyboard or touch. */}
+        <Menu>
+          <MenuTrigger
+            disabled={saving}
+            aria-label={`Change the status of #${c.number}`}
+            title="Change status"
+            className="-m-1 rounded-full p-1 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <StatusIcon status={c.status} />
+          </MenuTrigger>
+          <MenuContent align="end" aria-label="Status">
+            <MenuRadioGroup value={c.status} onValueChange={(s) => onMove(s as Status)}>
+              {COLUMNS.map(([status]) => (
+                <MenuRadioItem key={status} value={status} disabled={status === 'in-progress' && !c.hasBoard}>
+                  <StatusIcon status={status} label />
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
+          </MenuContent>
+        </Menu>
       </div>
       {/* Not draggable itself, so dragging the title moves the card, not the link. */}
-      <a href={issueHref(c.repo, c.number)} draggable={false} className="break-words hover:underline">
+      <a
+        href={issueHref(c.repo, c.number)}
+        draggable={false}
+        className="text-sm font-medium break-words text-foreground hover:underline"
+      >
         {c.title}
       </a>
-      {c.labels.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {c.labels.map((l) => (
-            <LabelBadge key={l.name} label={l} />
-          ))}
-        </div>
-      )}
-      <div className="flex items-center justify-between gap-2">
-        {/* The way to move a card by keyboard or touch. */}
-        <select
-          aria-label={`Status of #${c.number} ${c.title}`}
-          value={c.status}
-          disabled={saving}
-          onChange={(e) => onMove(e.target.value as Status)}
-          className="h-7 field-select text-xs text-muted-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+      {c.summary && <p className="mt-0.5 truncate">{c.summary}</p>}
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <a
+          href={`/projects/${c.repo}`}
+          draggable={false}
+          title={repoName(c.repo)}
+          className={cn('rounded-lg px-1.5 leading-5', projectColor(c.repo).chip, 'text-foreground')}
         >
-          {COLUMNS.map(([status, name]) => (
-            <option key={status} value={status} disabled={status === 'in-progress' && !c.hasBoard}>
-              {name}
-            </option>
-          ))}
-        </select>
-        <PeopleAvatars people={c.assignees} />
+          {projectCode(c.repo)}
+        </a>
+        {c.labels.map((l) => (
+          <LabelBadge key={l.name} label={l} />
+        ))}
+      </div>
+      <div className="mt-2.5 flex min-h-7.5 items-center gap-3 border-t pt-2">
+        {c.dueOn && (
+          <span className={cn('flex items-center gap-1', late && 'text-red-400')} title={late ? 'Was due' : 'Due'}>
+            <CalendarBlankIcon className="size-3.5" aria-label={late ? 'Was due' : 'Due'} />
+            {keyToDate(dueKey(c.dueOn)).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+          </span>
+        )}
+        {c.subIssues.total > 0 && (
+          <span className="flex items-center gap-1 tabular-nums" title="Sub-issues done">
+            <ListChecksIcon className="size-3.5" aria-label="Sub-issues done" />
+            {c.subIssues.completed}/{c.subIssues.total}
+          </span>
+        )}
+        {c.comments > 0 && (
+          <span className="flex items-center gap-1 tabular-nums" title="Comments">
+            <ChatCircleIcon className="size-3.5" aria-label="Comments" />
+            {c.comments}
+          </span>
+        )}
+        <span className="ml-auto **:data-[slot=avatar]:size-5!">
+          <PeopleAvatars people={c.assignees} />
+        </span>
       </div>
     </li>
   )
