@@ -27,7 +27,7 @@ import { formatDate } from '@/lib/calendar'
 import { repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
 
-import { getJson, send } from './api'
+import { getJson, send, useOwner } from './api'
 
 // Matches gh::Repo in crates/core.
 type Repo = {
@@ -77,6 +77,7 @@ export default function Catalog() {
     queryKey: ['projects'],
     queryFn: () => getJson<Project[]>('/api/projects'),
   })
+  const owner = useOwner()
   const [filter, setFilter] = useState<Filter>('all')
   const [view, setView] = useState<View>('list')
   const [groupBy, setGroupBy] = useState<GroupBy>('status')
@@ -134,8 +135,10 @@ export default function Catalog() {
         title="Projects"
         description={
           loading
-            ? 'Loading your repos…'
-            : [
+            ? 'Loading the repos…'
+            : !owner
+              ? `${all.length} public ${all.length === 1 ? 'project' : 'projects'}`
+              : [
                 `${all.length} repos`,
                 `${counts.selected} selected`,
                 `${all.length - counts.uninitialized} initialized`,
@@ -156,41 +159,45 @@ export default function Catalog() {
               className="pl-8"
             />
           </div>
-          <div className="flex rounded-xl bg-input p-0.5 [&>button]:rounded-lg" role="group" aria-label="Filter repos">
-            {FILTERS.map(([key, label]) => (
-              <Button
-                key={key}
-                size="sm"
-                variant="ghost"
-                aria-pressed={filter === key}
-                onClick={() => setFilter(key)}
-                className={cn(filter === key && 'bg-card text-foreground hover:bg-card')}
-              >
-                {label}
-                <span className="text-muted-foreground tabular-nums">{counts[key]}</span>
-              </Button>
-            ))}
-          </div>
-          <div className="flex items-center rounded-xl bg-input p-0.5 [&>button]:rounded-lg" role="group" aria-label="Group by">
-            <span className="px-2 text-xs text-muted-foreground">Group</span>
-            {(
-              [
-                ['status', 'Status'],
-                ['selection', 'Selection'],
-              ] as const
-            ).map(([key, label]) => (
-              <Button
-                key={key}
-                size="sm"
-                variant="ghost"
-                aria-pressed={groupBy === key}
-                onClick={() => setGroupBy(key)}
-                className={cn(groupBy === key && 'bg-card text-foreground hover:bg-card')}
-              >
-                {label}
-              </Button>
-            ))}
-          </div>
+          {owner && (
+            <>
+              <div className="flex rounded-xl bg-input p-0.5 [&>button]:rounded-lg" role="group" aria-label="Filter repos">
+                {FILTERS.map(([key, label]) => (
+                  <Button
+                    key={key}
+                    size="sm"
+                    variant="ghost"
+                    aria-pressed={filter === key}
+                    onClick={() => setFilter(key)}
+                    className={cn(filter === key && 'bg-card text-foreground hover:bg-card')}
+                  >
+                    {label}
+                    <span className="text-muted-foreground tabular-nums">{counts[key]}</span>
+                  </Button>
+                ))}
+              </div>
+              <div className="flex items-center rounded-xl bg-input p-0.5 [&>button]:rounded-lg" role="group" aria-label="Group by">
+                <span className="px-2 text-xs text-muted-foreground">Group</span>
+                {(
+                  [
+                    ['status', 'Status'],
+                    ['selection', 'Selection'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <Button
+                    key={key}
+                    size="sm"
+                    variant="ghost"
+                    aria-pressed={groupBy === key}
+                    onClick={() => setGroupBy(key)}
+                    className={cn(groupBy === key && 'bg-card text-foreground hover:bg-card')}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            </>
+          )}
           <div className="ml-auto flex rounded-xl bg-input p-0.5 [&>button]:rounded-lg" role="group" aria-label="View">
             {(
               [
@@ -426,6 +433,7 @@ function StatusBadge({ initialized }: { initialized: boolean }) {
 
 function RepoRow({ repo, selected, pinned }: { repo: Repo; selected: boolean; pinned: boolean }) {
   const toggle = useToggle(repo, selected)
+  const owner = useOwner()
 
   return (
     <li className="grid items-center gap-x-4 gap-y-2 px-4 py-3 text-sm compact:py-1.5 lg:grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_6rem_7rem]">
@@ -440,7 +448,7 @@ function RepoRow({ repo, selected, pinned }: { repo: Repo; selected: boolean; pi
             >
               {repoName(repo.nameWithOwner)}
             </a>
-            {selected && <PinButton repo={repo.nameWithOwner} pinned={pinned} />}
+            {owner && selected && <PinButton repo={repo.nameWithOwner} pinned={pinned} />}
             <PublishedBadges repo={repo} />
           </div>
           <p className="flex items-center gap-1 truncate text-xs text-muted-foreground">
@@ -455,7 +463,7 @@ function RepoRow({ repo, selected, pinned }: { repo: Repo; selected: boolean; pi
       </div>
       <span className="text-muted-foreground tabular-nums">{formatDate(repo.updatedAt)}</span>
       <div className="flex justify-end gap-1">
-        {repo.initialized ? (
+        {!owner ? null : repo.initialized ? (
           <Button
             size="sm"
             variant={selected ? 'outline' : 'default'}
@@ -479,6 +487,7 @@ function RepoRow({ repo, selected, pinned }: { repo: Repo; selected: boolean; pi
 
 function RepoCard({ repo, selected, pinned }: { repo: Repo; selected: boolean; pinned: boolean }) {
   const toggle = useToggle(repo, selected)
+  const owner = useOwner()
   const [coverFailed, setCoverFailed] = useState(false)
   const cover = coverFailed ? null : coverUrl(repo)
 
@@ -510,7 +519,7 @@ function RepoCard({ repo, selected, pinned }: { repo: Repo; selected: boolean; p
               >
                 {repoName(repo.nameWithOwner)}
               </a>
-              {selected && <PinButton repo={repo.nameWithOwner} pinned={pinned} />}
+              {owner && selected && <PinButton repo={repo.nameWithOwner} pinned={pinned} />}
             </div>
           </div>
           {repo.description && <p className="text-sm text-muted-foreground">{repo.description}</p>}
@@ -531,7 +540,7 @@ function RepoCard({ repo, selected, pinned }: { repo: Repo; selected: boolean; p
           </p>
           {toggle.isError && <Notice tone="error">{toggle.error.message}</Notice>}
         </CardContent>
-        <CardFooter className="gap-2">
+        {owner && <CardFooter className="gap-2">
           {repo.initialized ? (
             <Button
               className="w-full"
@@ -544,7 +553,7 @@ function RepoCard({ repo, selected, pinned }: { repo: Repo; selected: boolean; p
           ) : (
             <InitRepo repo={repo.nameWithOwner} pr={repo.initPr} />
           )}
-        </CardFooter>
+        </CardFooter>}
       </Card>
     </li>
   )

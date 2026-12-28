@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CaretDownIcon } from '@phosphor-icons/react'
 import { useRef, useState } from 'react'
 
-import { getJson, send } from '@/api'
+import { getJson, send, useOwner } from '@/api'
 import { Notice, ProjectChip } from '@/components/app-shell'
 import { LabelBadge } from '@/components/issue-row'
 import { type IssueLink, LinkedIssue } from '@/components/linked-issue'
@@ -248,7 +248,7 @@ function MilestoneName({ milestone: m }: { milestone: Milestone }) {
   )
 }
 
-/** A property whose value opens a menu; `children` are the menu's items. */
+/** A property whose value opens a menu for the owner; `children` are the menu's items. */
 function EditableRow({
   name,
   value,
@@ -261,6 +261,14 @@ function EditableRow({
   children: React.ReactNode
 }) {
   const empty = !value || (Array.isArray(value) && value.length === 0)
+  const shown = empty ? <span className="text-subtle">None</span> : value
+  if (!useOwner()) {
+    return (
+      <PropertyRow name={name}>
+        <span className="flex min-w-0 flex-wrap items-center gap-1.5 px-3">{shown}</span>
+      </PropertyRow>
+    )
+  }
   return (
     <div className="flex gap-2 py-0.5">
       <dt className="w-19 shrink-0 pt-2 text-xs text-muted-foreground">{name}</dt>
@@ -272,7 +280,7 @@ function EditableRow({
           >
             <span className="sr-only">{name}:</span>
             <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-              {empty ? <span className="text-subtle">None</span> : value}
+              {shown}
             </span>
             <CaretDownIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           </MenuTrigger>

@@ -17,7 +17,7 @@ import { issueHref } from '@/lib/issue'
 import { projectCode, projectColor, repoName } from '@/lib/project'
 import { cn, timeAgo } from '@/lib/utils'
 
-import { getJson, send, useNow } from './api'
+import { getJson, send, useNow, useOwner } from './api'
 
 const COLUMNS: [Status, string][] = [
   ['todo', 'Todo'],
@@ -46,6 +46,7 @@ export default function BoardPage() {
   const people = [...new Map(cards.flatMap((c) => c.assignees).map((a) => [a.login, a])).values()]
   const shown = inRepo.filter((c) => !person || c.assignees.some((a) => a.login === person))
 
+  const owner = useOwner()
   const setStatus = (url: string, status: Status) =>
     queryClient.setQueryData<Board>(
       BOARD_KEY,
@@ -83,9 +84,13 @@ export default function BoardPage() {
     <AppShell title="Board" actions={<RefreshButton />}>
       <PageHeader
         title="Board"
-        description="Drag a card to change its status on GitHub. Done closes the issue."
+        description={
+          owner
+            ? 'Drag a card to change its status on GitHub. Done closes the issue.'
+            : 'What is planned, being worked on and done.'
+        }
         action={
-          repos.length > 0 && (
+          owner && repos.length > 0 && (
             <Button onClick={() => setCreating('todo')}>
               <PlusIcon /> New issue
             </Button>
@@ -167,7 +172,7 @@ export default function BoardPage() {
                   {status === 'done' && (
                     <span className="truncate text-xs text-subtle">last 10 closed per project</span>
                   )}
-                  {repos.length > 0 && (
+                  {owner && repos.length > 0 && (
                     <Button
                       variant="ghost"
                       size="icon-xs"
@@ -224,10 +229,11 @@ function CardItem({
   onDrag: (card: Card | null) => void
   onMove: (status: Status) => void
 }) {
+  const owner = useOwner()
   const late = c.dueOn && c.status !== 'done' && dueKey(c.dueOn) < dayKey(new Date(now))
   return (
     <li
-      draggable={!saving}
+      draggable={owner && !saving}
       onDragStart={(e) => {
         // Firefox only drags elements that carry data.
         e.dataTransfer.setData('text/plain', c.url)
@@ -236,7 +242,8 @@ function CardItem({
       }}
       onDragEnd={() => onDrag(null)}
       className={cn(
-        'cursor-grab rounded-[14px] border bg-card p-3 text-xs compact:py-1.5 text-muted-foreground active:cursor-grabbing',
+        'rounded-[14px] border bg-card p-3 text-xs compact:py-1.5 text-muted-foreground',
+        owner && 'cursor-grab active:cursor-grabbing',
         saving && 'opacity-60',
       )}
     >
@@ -245,26 +252,30 @@ function CardItem({
         <time dateTime={c.createdAt} title={`Opened ${formatDateTime(c.createdAt)}`} className="ml-auto text-subtle">
           {timeAgo(new Date(c.createdAt).getTime(), now)}
         </time>
-        {/* The way to move a card by keyboard or touch. */}
-        <Menu>
-          <MenuTrigger
-            disabled={saving}
-            aria-label={`Change the status of #${c.number}`}
-            title="Change status"
-            className="-m-1 rounded-full p-1 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <StatusIcon status={c.status} />
-          </MenuTrigger>
-          <MenuContent align="end" aria-label="Status">
-            <MenuRadioGroup value={c.status} onValueChange={(s) => onMove(s as Status)}>
-              {COLUMNS.map(([status]) => (
-                <MenuRadioItem key={status} value={status} disabled={status === 'in-progress' && !c.hasBoard}>
-                  <StatusIcon status={status} label />
-                </MenuRadioItem>
-              ))}
-            </MenuRadioGroup>
-          </MenuContent>
-        </Menu>
+        {owner ? (
+          // The way to move a card by keyboard or touch.
+          <Menu>
+            <MenuTrigger
+              disabled={saving}
+              aria-label={`Change the status of #${c.number}`}
+              title="Change status"
+              className="-m-1 rounded-full p-1 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <StatusIcon status={c.status} />
+            </MenuTrigger>
+            <MenuContent align="end" aria-label="Status">
+              <MenuRadioGroup value={c.status} onValueChange={(s) => onMove(s as Status)}>
+                {COLUMNS.map(([status]) => (
+                  <MenuRadioItem key={status} value={status} disabled={status === 'in-progress' && !c.hasBoard}>
+                    <StatusIcon status={status} label />
+                  </MenuRadioItem>
+                ))}
+              </MenuRadioGroup>
+            </MenuContent>
+          </Menu>
+        ) : (
+          <StatusIcon status={c.status} />
+        )}
       </div>
       {/* Not draggable itself, so dragging the title moves the card, not the link. */}
       <a

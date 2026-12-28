@@ -15,7 +15,7 @@ import { issueHref, rememberList } from '@/lib/issue'
 import { repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
 
-import { useMe, useNow } from './api'
+import { useMe, useNow, useOwner } from './api'
 
 const GROUPS: Status[] = ['in-progress', 'todo', 'done']
 
@@ -40,18 +40,20 @@ export default function IssuesPage() {
       (!label || i.labels.some((l) => l.name === label)) &&
       (!text || `#${i.number} ${i.title}`.toLowerCase().includes(text)),
   )
-  const tabs: [string, string, Card[]][] = [
+  const allTabs: [string, string, Card[]][] = [
     ['all', 'All issues', matching],
     ['assigned', 'Assigned to me', matching.filter((i) => i.assignees.some((a) => a.login === me))],
     ['created', 'Created by me', matching.filter((i) => i.author === me)],
   ]
+  // The other two are about whoever is signed in.
+  const tabs = useOwner() ? allTabs : allTabs.slice(0, 1)
   // The chosen value stays listed even if no issue has it anymore.
   const labels = unique([...all.flatMap((i) => i.labels.map((l) => l.name)), label].filter(Boolean))
   const repos = unique([...all.map((i) => i.repo), repo].filter(Boolean))
 
   return (
     <AppShell title="Issues" actions={<RefreshButton />}>
-      <PageHeader title="Issues" description="Track work across your selected projects, ideas included." />
+      <PageHeader title="Issues" description="Track work across the selected projects, ideas included." />
       <Tabs defaultValue="all" className="gap-0 rounded-2xl border bg-panel p-1">
         <div className="flex flex-wrap items-center justify-between gap-x-3 px-3 pt-1">
           <div className="max-w-full overflow-x-auto py-1.5 [scrollbar-width:none]">

@@ -9,8 +9,8 @@ const ERRORS: Record<string, string> = {
   github: "GitHub didn't let you in. Try again in a moment.",
 }
 
-/** What anyone sees online until they sign in. */
-export default function SignInPage() {
+/** For the owner. Where visitors are welcome, it also leads back to what they can see. */
+export default function SignInPage({ visitors }: { visitors: boolean }) {
   const error = ERRORS[new URLSearchParams(window.location.search).get('error') ?? '']
   return (
     <main className="flex min-h-svh items-center justify-center p-4">
@@ -30,6 +30,11 @@ export default function SignInPage() {
         <a href="/api/auth/sign-in" className={buttonVariants({ size: 'lg', className: 'w-full' })}>
           <GithubLogoIcon weight="fill" /> Sign in with GitHub
         </a>
+        {visitors && (
+          <a href="/dashboard" className="text-sm text-muted-foreground hover:text-foreground">
+            Look around without signing in
+          </a>
+        )}
       </div>
     </main>
   )

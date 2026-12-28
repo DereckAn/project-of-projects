@@ -61,20 +61,30 @@ export async function send(url: string, method: 'POST' | 'PUT' | 'DELETE' | 'PAT
   if (!res.ok) throw new Error(await res.text())
 }
 
-/** `signIn`: this server has a sign-in. Without one (locally), everyone counts as signed in. */
+/**
+ * `signIn`: this server has a sign-in. Without one (locally), everyone counts as signed in.
+ * `visitors`: people can look around without signing in.
+ */
 export function useSession() {
   return useQuery({
     queryKey: ['session'],
-    queryFn: () => getJson<{ signIn: boolean; signedIn: boolean }>('/api/session'),
+    queryFn: () => getJson<{ signIn: boolean; signedIn: boolean; visitors: boolean }>('/api/session'),
     retry: false,
   })
 }
 
-/** The logged-in GitHub user. */
+/**
+ * Whether to offer changes and what only the owner sees. Only for looks: the server is what
+ * refuses them to visitors.
+ */
+export const useOwner = () => useSession().data?.signedIn !== false
+
+/** The logged-in GitHub user; nothing for visitors. */
 export function useMe() {
   return useQuery({
     queryKey: ['me'],
     queryFn: () => getJson<{ login: string; name: string | null; avatarUrl: string }>('/api/me'),
+    enabled: useOwner(),
   })
 }
 
@@ -95,6 +105,7 @@ export function useNotifications() {
   return useQuery({
     queryKey: ['notifications'],
     queryFn: () => getJson<Notification[]>('/api/notifications?all'),
+    enabled: useOwner(),
   })
 }
 

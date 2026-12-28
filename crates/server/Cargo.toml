@@ -9,8 +9,11 @@ axum-extra = { version = "0.12.7", default-features = false, features = ["cookie
 pop-core = { path = "../core" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
-tokio = { version = "1.54.2", features = ["fs", "io-util", "macros", "rt-multi-thread", "net"] }
+tokio = { version = "1.54.2", features = ["fs", "io-util", "macros", "rt-multi-thread", "net", "sync"] }
 tower-http = { version = "0.7.1", features = ["fs"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
 
 [lints]
 workspace = true
