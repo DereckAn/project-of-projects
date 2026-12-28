@@ -1,7 +1,7 @@
 //! Issues: search across the selected repos, and everything about one issue.
 
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::activity::{Issue, Label, Person, raw};
 use crate::board::{self, Status};
@@ -136,7 +136,7 @@ query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
       stateReason
       closedAt
       bodyHTML
-      milestone { title url dueOn }
+      milestone { number title url dueOn }
       parent { ...link }
       ...onBoards
       subIssues(first: 100) {
@@ -223,6 +223,7 @@ pub struct IssueDetail {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Milestone {
+    pub number: u32,
     pub title: String,
     pub url: String,
     pub due_on: Option<String>,
@@ -506,10 +507,151 @@ pub enum State {
     Closed,
 }
 
+/// What an issue of a repo can be given.
+#[derive(Debug, Clone, Serialize)]
+pub struct Options {
+    /// By name.
+    pub labels: Vec<Label>,
+    /// Who can be assigned.
+    pub people: Vec<Person>,
+    /// The open ones, by due date.
+    pub milestones: Vec<Milestone>,
+}
+
+// ponytail: the first 100 of each; needs a search if a repo has more.
+pub async fn options(repo: &str) -> Result<Options, GhError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Repo {
+        labels: raw::Nodes<Label>,
+        assignable_users: raw::Nodes<Person>,
+        milestones: raw::Nodes<Milestone>,
+    }
+    let fields = "
+        labels(first: 100, orderBy: {field: NAME, direction: ASC}) { nodes { name color } }
+        assignableUsers(first: 100) { nodes { login avatarUrl } }
+        milestones(states: OPEN, first: 100, orderBy: {field: DUE_DATE, direction: ASC}) {
+          nodes { number title url dueOn }
+        }";
+    let repos = [repo.to_string()];
+    let data: Vec<Repo> = gh::per_repo(&repos, "", fields, Default::default()).await?;
+    let repo = data.into_iter().next();
+    let repo = repo.ok_or_else(|| GhError::Other("no data".into()))?;
+    Ok(Options {
+        labels: repo.labels.nodes,
+        people: repo.assignable_users.nodes,
+        milestones: repo.milestones.nodes,
+    })
+}
+
+/// One change to an issue. Labels and assignees go one at a time instead of as a whole
+/// list, so a page that's out of date can't undo what changed elsewhere.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Change {
+    State(State),
+    AddLabel(String),
+    RemoveLabel(String),
+    AddAssignee(String),
+    RemoveAssignee(String),
+    /// By number; None takes it off its milestone.
+    Milestone(Option<u32>),
+}
+
+impl Change {
+    /// The method, the path after the issue's own, and the body.
+    fn request(&self) -> (&'static str, String, Option<Value>) {
+        match self {
+            Change::State(state) => ("PATCH", String::new(), Some(json!({ "state": state }))),
+            Change::Milestone(m) => ("PATCH", String::new(), Some(json!({ "milestone": m }))),
+            Change::AddLabel(l) => ("POST", "/labels".into(), Some(json!({ "labels": [l] }))),
+            Change::RemoveLabel(l) => {
+                // A label can have a slash in its name.
+                let name = gh::encode_path(l).replace('/', "%2F");
+                ("DELETE", format!("/labels/{name}"), None)
+            }
+            Change::AddAssignee(a) => {
+                let body = json!({ "assignees": [a] });
+                ("POST", "/assignees".into(), Some(body))
+            }
+            Change::RemoveAssignee(a) => {
+                let body = json!({ "assignees": [a] });
+                ("DELETE", "/assignees".into(), Some(body))
+            }
+        }
+    }
+}
+
+pub async fn change(repo: &str, number: u32, change: &Change) -> Result<(), GhError> {
+    let (method, path, body) = change.request();
+    gh::write(method, &format!("repos/{repo}/issues/{number}{path}"), body).await
+}
+
+/// Creates an issue under issue `number`, on the same milestone and project boards.
+pub async fn add_sub_issue(repo: &str, number: u32, title: &str) -> Result<(), GhError> {
+    #[derive(Deserialize)]
+    struct Data {
+        repository: Repo,
+    }
+    #[derive(Deserialize)]
+    struct Repo {
+        id: String,
+        issue: Parent,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Parent {
+        id: String,
+        milestone: Option<Id>,
+        project_items: raw::Nodes<Item>,
+    }
+    #[derive(Deserialize)]
+    struct Item {
+        project: Id,
+    }
+    #[derive(Deserialize)]
+    struct Id {
+        id: String,
+    }
+
+    let (owner, name) = repo
+        .split_once('/')
+        .ok_or_else(|| GhError::Other(format!("`{repo}` is not owner/name")))?;
+    let data: Data = gh::graphql_fresh(
+        "query($owner: String!, $name: String!, $number: Int!) {
+          repository(owner: $owner, name: $name) {
+            id
+            issue(number: $number) {
+              id
+              milestone { id }
+              projectItems(first: 20, includeArchived: false) { nodes { project { id } } }
+            }
+          }
+        }",
+        json!({ "owner": owner, "name": name, "number": number }),
+    )
+    .await?;
+    let parent = data.repository.issue;
+    let boards = parent.project_items.nodes.into_iter().map(|i| i.project.id);
+    let input = json!({
+        "repositoryId": data.repository.id,
+        "parentIssueId": parent.id,
+        "title": title,
+        "milestoneId": parent.milestone.map(|m| m.id),
+        "projectV2Ids": boards.collect::<Vec<_>>(),
+    });
+    let result = gh::graphql_fresh::<Value>(
+        "mutation($input: CreateIssueInput!) { createIssue(input: $input) { issue { id } } }",
+        json!({ "input": input }),
+    )
+    .await;
+    gh::clear_cache();
+    result.map(drop)
+}
+
 /// Closes or reopens an issue.
 pub async fn set_state(repo: &str, number: u32, state: State) -> Result<(), GhError> {
-    let path = format!("repos/{repo}/issues/{number}");
-    gh::write("PATCH", &path, Some(json!({ "state": state }))).await
+    change(repo, number, &Change::State(state)).await
 }
 
 #[cfg(test)]
@@ -566,6 +708,48 @@ mod tests {
                 { "kind": "reopened", "createdAt": "4", "actor": me }
             ])
         );
+    }
+
+    #[test]
+    fn changes_become_requests() {
+        let request = |change: Value| {
+            let change: Change = serde_json::from_value(change).unwrap();
+            let (method, path, body) = change.request();
+            (format!("{method} {path}"), body.unwrap_or_default())
+        };
+        let cases = [
+            (
+                json!({ "state": "closed" }),
+                "PATCH ",
+                json!({ "state": "closed" }),
+            ),
+            (
+                json!({ "milestone": null }),
+                "PATCH ",
+                json!({ "milestone": null }),
+            ),
+            (
+                json!({ "add-label": "bug" }),
+                "POST /labels",
+                json!({ "labels": ["bug"] }),
+            ),
+            (
+                json!({ "remove-label": "a/b c?" }),
+                "DELETE /labels/a%2Fb%20c%3F",
+                Value::Null,
+            ),
+            (
+                json!({ "remove-assignee": "me" }),
+                "DELETE /assignees",
+                json!({ "assignees": ["me"] }),
+            ),
+        ];
+        for (change, line, body) in cases {
+            assert_eq!(request(change), (line.to_string(), body));
+        }
+        // One change at a time.
+        let two = json!({ "add-label": "bug", "milestone": 1 });
+        assert!(serde_json::from_value::<Change>(two).is_err());
     }
 
     #[test]

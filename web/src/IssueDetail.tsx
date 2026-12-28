@@ -9,21 +9,24 @@ import {
   type Icon,
   LinkIcon,
   PaperPlaneRightIcon,
+  PlusIcon,
 } from '@phosphor-icons/react'
 import { useState } from 'react'
 
 import { Activity, type TimelineItem } from '@/components/activity'
 import { AppShell, Notice, ProjectChip, RefreshButton } from '@/components/app-shell'
 import { CopyButton } from '@/components/copy-button'
+import { IssueProperties } from '@/components/issue-properties'
 import { type Issue } from '@/components/issue-row'
-import { type IssueLink, LinkedIssue } from '@/components/linked-issue'
+import { type IssueLink } from '@/components/linked-issue'
 import { Markdown } from '@/components/markdown'
 import { PeopleAvatars, PersonAvatar } from '@/components/person-avatar'
-import { type Milestone, PlanningRows, PropertiesPanel, PropertyRow } from '@/components/property'
+import { type Milestone } from '@/components/property'
 import { type Status, StatusIcon } from '@/components/status-icon'
 import { Button, buttonVariants } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
-import { closedAs, issueHref, listPosition, rememberList } from '@/lib/issue'
+import { issueHref, listPosition, rememberList } from '@/lib/issue'
 import { repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
 
@@ -115,10 +118,10 @@ function Detail({ repo, i }: { repo: string; i: IssueDetail }) {
         </div>
       </header>
       <div className="lg:row-span-2 lg:h-full">
-        <Properties repo={repo} i={i} />
+        <IssueProperties repo={repo} issue={i} />
       </div>
       <div className="flex min-w-0 flex-col gap-4">
-        {i.subIssues.length > 0 && <SubIssues list={i.subIssues} />}
+        <SubIssues repo={repo} number={i.number} list={i.subIssues} />
         <Activity items={i.timeline}>
           <CommentForm repo={repo} number={i.number} />
         </Activity>
@@ -157,62 +160,38 @@ function Neighbor({ href, label, icon: Icon }: { href: string | undefined; label
   )
 }
 
-function Properties({ repo, i }: { repo: string; i: IssueDetail }) {
-  return (
-    <PropertiesPanel
-      number={i.number}
-      footer={
-        <>
-          <span className="flex min-w-0 items-center gap-2">
-            <PersonAvatar login={i.author} avatarUrl={i.authorAvatar} className="size-[18px]!" />
-            <span className="truncate">{i.author ?? 'unknown'}</span>
-          </span>
-          <time dateTime={i.createdAt} title={new Date(i.createdAt).toLocaleString()} className="shrink-0">
-            Created {new Date(i.createdAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}
-          </time>
-        </>
-      }
-    >
-      <PropertyRow name="Status">
-        <StatusIcon status={i.status} label />
-        {i.state === 'CLOSED' && closedAs(i.stateReason) && (
-          <span className="text-muted-foreground">closed{closedAs(i.stateReason)}</span>
-        )}
-      </PropertyRow>
-      <PropertyRow name="Project">
-        <a href={`/projects/${repo}`} className="flex min-w-0 items-center gap-1.5 hover:underline">
-          <ProjectChip repo={repo} className="size-4 rounded-[5px] text-[6.5px]" />
-          <span className="truncate">{repoName(repo)}</span>
-        </a>
-      </PropertyRow>
-      <PlanningRows of={i} />
-      <PropertyRow name="Parent">{i.parent && <LinkedIssue link={i.parent} />}</PropertyRow>
-    </PropertiesPanel>
-  )
-}
-
-function SubIssues({ list }: { list: SubIssue[] }) {
+function SubIssues({ repo, number, list }: { repo: string; number: number; list: SubIssue[] }) {
+  const [adding, setAdding] = useState(false)
   const done = list.filter((s) => s.state === 'CLOSED').length
   return (
     <section aria-label="Sub-issues" className="rounded-2xl border bg-card p-5">
-      <header className="mb-3 flex h-7 items-center justify-between gap-3">
+      <header className="flex h-7 items-center justify-between gap-3">
         <h2 className="text-[14px] leading-[22px] font-semibold">
           Sub-issues{' '}
-          <span className="ml-1 text-xs font-normal text-muted-foreground tabular-nums">
-            {done}/{list.length}
-          </span>
+          {list.length > 0 && (
+            <span className="ml-1 text-xs font-normal text-muted-foreground tabular-nums">
+              {done}/{list.length}
+            </span>
+          )}
         </h2>
-        <div
-          role="progressbar"
-          aria-label="Sub-issues done"
-          aria-valuenow={done}
-          aria-valuemax={list.length}
-          className="h-1.5 w-32 overflow-hidden rounded-full bg-input"
-        >
-          <div className="h-full rounded-full bg-brand" style={{ width: `${(done / list.length) * 100}%` }} />
+        <div className="flex items-center gap-3">
+          {list.length > 0 && (
+            <div
+              role="progressbar"
+              aria-label="Sub-issues done"
+              aria-valuenow={done}
+              aria-valuemax={list.length}
+              className="h-1.5 w-24 overflow-hidden rounded-full bg-input sm:w-32"
+            >
+              <div className="h-full rounded-full bg-brand" style={{ width: `${(done / list.length) * 100}%` }} />
+            </div>
+          )}
+          <Button variant="ghost" aria-label="Add a sub-issue" aria-expanded={adding} onClick={() => setAdding(!adding)}>
+            <PlusIcon /> Add
+          </Button>
         </div>
       </header>
-      <ul className="-mx-2">
+      <ul className="-mx-2 mt-3 empty:hidden">
         {list.map((s) => (
           <li key={s.url}>
             <a
@@ -234,7 +213,42 @@ function SubIssues({ list }: { list: SubIssue[] }) {
           </li>
         ))}
       </ul>
+      {adding && <AddSubIssue repo={repo} number={number} />}
     </section>
+  )
+}
+
+/** Stays open, to add several in a row. */
+function AddSubIssue({ repo, number }: { repo: string; number: number }) {
+  const [title, setTitle] = useState('')
+  const { saving, error, save } = useSave(repo, number)
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (saving || !title.trim()) return
+        save(async () => {
+          await send(`/api/projects/${repo}/issues/${number}/sub-issues`, 'POST', { title })
+          setTitle('')
+        })
+      }}
+      className="mt-3 flex flex-col gap-2"
+    >
+      <div className="flex gap-2">
+        <Input
+          aria-label="Title of the new sub-issue"
+          placeholder="Title of the new sub-issue"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          autoComplete="off"
+          autoFocus
+        />
+        <Button type="submit" size="lg" disabled={saving || !title.trim()}>
+          {saving ? 'Creating…' : 'Create'}
+        </Button>
+      </div>
+      <SaveError error={error} />
+    </form>
   )
 }
 

@@ -82,7 +82,7 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 
 **Timeline (`/timeline`).** `GET /api/timeline` → one bar per selected project with its share of closed issues, on an axis that scrolls sideways, by week, month or quarter. A project expands into its issues. GitHub issues have no start or due date, so a bar runs from the day the issue was opened to the day it closed; an open one ends at its milestone's due date, or today (dashed) without one. Milestones and releases are markers on the project's bar: a milestone sits on the day it closed, else its due date, else today. Statuses are read as on the Board.
 
-**Issue (`/projects/{owner}/{repo}/issues/{n}`).** One issue: body, sub-issues with their status and progress, activity, a properties panel, a comment box, and close / reopen. Statuses are read as on the Board, with the issue's own board also for sub-issues in other repos. Bodies are HTML that GitHub already sanitized. Previous / next follow the list the issue was opened from, kept in the tab's `sessionStorage`.
+**Issue (`/projects/{owner}/{repo}/issues/{n}`).** One issue: body, sub-issues with their status and progress, activity, a properties panel, a comment box, and close / reopen. Statuses are read as on the Board, with the issue's own board also for sub-issues in other repos. Status, assignees, labels and milestone can be changed in the panel: a change shows at once and goes back if GitHub refuses it. Labels and assignees are sent one at a time, not as a whole list, so an outdated page can't undo what changed elsewhere. A new sub-issue goes on its parent's milestone and boards. Bodies are HTML that GitHub already sanitized. Previous / next follow the list the issue was opened from, kept in the tab's `sessionStorage`.
 
 **Pull request (`/projects/{owner}/{repo}/pulls/{n}`).** One pull request, read-only: description, checks, activity with reviews, and a properties panel with the reviewers and the issues it closes. Its Files changed tab loads the diffs when opened, first 100 files. Links to GitHub issues, pull requests and commits go through `linkTo` in `web/src/lib/issue.ts`, which opens the page here when there is one.
 
@@ -168,7 +168,9 @@ pinned = true           # optional, shows first
 | `GET /api/projects/{owner}/{repo}/pulls/{number}/files` | The first 100 files it changes, with their diffs |
 | `GET /api/projects/{owner}/{repo}/labels` | The repo's labels (first 100, by name) |
 | `POST /api/projects/{owner}/{repo}/issues` `{title, body, labels}` | Creates an issue; returns its number and URL |
-| `PATCH /api/projects/{owner}/{repo}/issues/{number}` `{state}` | Closes (`closed`) or reopens (`open`) an issue |
+| `GET /api/projects/{owner}/{repo}/issue-options` | What an issue can be given: labels, people who can be assigned and open milestones (first 100 of each) |
+| `PATCH /api/projects/{owner}/{repo}/issues/{number}` | Makes one change: `{state}` (`open` or `closed`), `{add-label}`, `{remove-label}`, `{add-assignee}`, `{remove-assignee}` or `{milestone}` (its number, or null) |
+| `POST /api/projects/{owner}/{repo}/issues/{number}/sub-issues` `{title}` | Creates a sub-issue, on the same milestone and boards |
 | `POST /api/projects/{owner}/{repo}/issues/{number}/comments` `{body}` | Comments on an issue (Markdown) |
 | `POST /api/projects/{owner}/{repo}/ideas` `{title, body}` | Creates an `idea` issue (and the `idea` label if missing) |
 | `GET /api/board` | Open issues (up to 100 per project) and the last 10 closed ones of the selected projects, each with its status |
