@@ -1,21 +1,18 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { AppShell, Notice, PageHeader, ProjectChip, RefreshButton } from '@/components/app-shell'
 import { FilterSelect } from '@/components/filter-select'
-import { type Issue, LabelBadge } from '@/components/issue-row'
+import { LabelBadge } from '@/components/issue-row'
 import { PeopleAvatars } from '@/components/person-avatar'
+import { type Status } from '@/components/status-icon'
 import { Skeleton } from '@/components/ui/skeleton'
+import { type Board, BOARD_KEY, type Card, useBoard } from '@/lib/board'
 import { issueHref } from '@/lib/issue'
 import { repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
 
-import { getJson, send } from './api'
-
-// Match board::{Board, Card, Status} in crates/core.
-type Status = 'todo' | 'in-progress' | 'done'
-type Card = Issue & { repo: string; status: Status; hasBoard: boolean }
-type Board = { cards: Card[]; truncated: string[] }
+import { send } from './api'
 
 const COLUMNS: [Status, string, string][] = [
   ['todo', 'Todo', 'bg-muted-foreground'],
@@ -23,12 +20,10 @@ const COLUMNS: [Status, string, string][] = [
   ['done', 'Done', 'bg-emerald-400'],
 ]
 
-const KEY = ['board']
-
 /** /board: issues of the selected projects by status. Dragging a card changes it on GitHub. */
 export default function BoardPage() {
   const queryClient = useQueryClient()
-  const board = useQuery({ queryKey: KEY, queryFn: () => getJson<Board>('/api/board') })
+  const board = useBoard()
   const [repo, setRepo] = useState(() => new URLSearchParams(window.location.search).get('project') ?? '')
   const [dragged, setDragged] = useState<Card | null>(null)
   const [saving, setSaving] = useState<ReadonlySet<string>>(new Set())
@@ -40,7 +35,7 @@ export default function BoardPage() {
 
   const setStatus = (url: string, status: Status) =>
     queryClient.setQueryData<Board>(
-      KEY,
+      BOARD_KEY,
       (old) => old && { ...old, cards: old.cards.map((c) => (c.url === url ? { ...c, status } : c)) },
     )
 
@@ -54,7 +49,7 @@ export default function BoardPage() {
     }
     setSaving((s) => new Set(s).add(card.url))
     // So a refetch that started before the move can't undo it.
-    await queryClient.cancelQueries({ queryKey: KEY })
+    await queryClient.cancelQueries({ queryKey: BOARD_KEY })
     setStatus(card.url, status)
     try {
       await send(`/api/projects/${card.repo}/issues/${card.number}/status`, 'PUT', { status })

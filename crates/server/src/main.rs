@@ -16,7 +16,7 @@ use pop_core::events::{self, Event};
 use pop_core::gh::{self, GhError};
 use pop_core::ideas::{self, Idea};
 use pop_core::init;
-use pop_core::issues::{self, IssueDetail, NewIssue, RepoIssue};
+use pop_core::issues::{self, IssueDetail, NewIssue};
 use pop_core::meta::{MetaError, Metadata};
 use pop_core::modrinth;
 use pop_core::notifications::{self, Notification};
@@ -137,7 +137,6 @@ async fn main() {
         .route("/api/board", get(get_board))
         .route("/api/calendar", get(get_calendar))
         .route("/api/timeline", get(get_timeline))
-        .route("/api/issues", get(list_issues))
         .route("/api/notifications", get(list_notifications))
         .route(
             "/api/notifications/read",
@@ -669,23 +668,6 @@ async fn repo_labels(
     Path((owner, repo)): Path<(String, String)>,
 ) -> Result<Json<Vec<Label>>, ApiError> {
     Ok(Json(issues::labels(&format!("{owner}/{repo}")).await?))
-}
-
-#[derive(Deserialize)]
-struct IssuesQuery {
-    #[serde(default)]
-    filter: issues::Filter,
-}
-
-/// Open issues across the selected projects; 400 for an unknown `?filter`.
-async fn list_issues(
-    State(s): State<Shared>,
-    Query(r): Query<Refresh>,
-    Query(q): Query<IssuesQuery>,
-) -> Result<Json<Vec<RepoIssue>>, ApiError> {
-    r.apply();
-    let repos: Vec<String> = store::load(&s.store)?.into_iter().map(|p| p.repo).collect();
-    Ok(Json(issues::search(&repos, q.filter).await?))
 }
 
 async fn issue_detail(
