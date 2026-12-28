@@ -1,16 +1,17 @@
-import { useQuery } from '@tanstack/react-query'
-import { CheckCircleIcon } from '@phosphor-icons/react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { CheckCircleIcon, SignOutIcon } from '@phosphor-icons/react'
 import { useId } from 'react'
 
 import { AppShell, Notice, PageHeader, RefreshButton } from '@/components/app-shell'
 import { CopyButton } from '@/components/copy-button'
 import { PersonAvatar } from '@/components/person-avatar'
+import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatDate } from '@/lib/calendar'
 import { PAGES } from '@/lib/pages'
 import { changeSettings, type Settings, systemReducesMotion, useSettings } from '@/lib/settings'
 
-import { getJson, useMe } from './api'
+import { getJson, send, useMe, useSession } from './api'
 
 /** /settings: how the dashboard looks and behaves in this browser, and its connection to GitHub. */
 export default function SettingsPage() {
@@ -172,6 +173,7 @@ type ConnectionInfo = {
   /** Null when they can't be read; `error` says why, unless the token just doesn't list them. */
   missingScopes: { scope: string; why: string }[] | null
   error: string | null
+  signIn: boolean
   tokenFromEnv: boolean
   modrinthToken: boolean
   /** The path of projects.toml, or the GitHub repo it's in. */
@@ -181,6 +183,11 @@ type ConnectionInfo = {
 
 function Connection() {
   const me = useMe()
+  const session = useSession()
+  const signOut = useMutation({
+    mutationFn: () => send('/api/auth/sign-out', 'POST'),
+    onSuccess: () => window.location.assign('/sign-in'),
+  })
   const connection = useQuery({
     queryKey: ['connection'],
     queryFn: () => getJson<ConnectionInfo>('/api/connection'),
@@ -201,6 +208,14 @@ function Connection() {
           >
             <PersonAvatar login={me.data.login} avatarUrl={me.data.avatarUrl} />@{me.data.login}
           </a>
+        )}
+        {session.data?.signIn && (
+          <div className="mt-2">
+            <Button variant="outline" disabled={signOut.isPending} onClick={() => signOut.mutate()}>
+              <SignOutIcon /> Sign out
+            </Button>
+            {signOut.isError && <Notice tone="error">{signOut.error.message}</Notice>}
+          </div>
         )}
       </Row>
       {connection.isPending && <Skeleton className="mt-3.5 h-40" />}
@@ -241,6 +256,10 @@ function Permissions({ connection: c }: { connection: ConnectionInfo }) {
     return <p className="text-muted-foreground">This token doesn't list its permissions, so they can't be checked here.</p>
   }
   if (c.missingScopes.length === 0) return <Good>Nothing missing</Good>
+  if (c.signIn) {
+    const names = c.missingScopes.map((m) => m.scope).join(', ')
+    return <p className="text-muted-foreground">Missing {names}. Sign out and in again to add them.</p>
+  }
   const command = `gh auth refresh -s ${c.missingScopes.map((m) => m.scope).join(',')}`
   return (
     <div className="flex flex-col gap-2">

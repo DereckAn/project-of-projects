@@ -127,7 +127,9 @@ async fn run(
     args: impl IntoIterator<Item = impl AsRef<OsStr>>,
     dir: &Path,
 ) -> Result<String, String> {
-    let out = Command::new(program)
+    let mut command = Command::new(program);
+    gh::add_token(&mut command, program);
+    let out = command
         .args(args)
         .current_dir(dir)
         .env("GIT_TERMINAL_PROMPT", "0")

@@ -10,12 +10,19 @@ import IssuesPage from './Issues'
 import ProjectPage from './Project'
 import PullDetailPage from './PullDetail'
 import SettingsPage from './Settings'
+import SignInPage from './SignIn'
 import TimelinePage from './Timeline'
+import { useSession } from './api'
 import { useSettings } from './lib/settings'
 
 // ponytail: path matching by hand; switch to a router once there are more pages.
 export default function App() {
   useSettings()
+  const session = useSession()
+  // Nothing until it's known, or every request of the page would fail online.
+  if (session.isPending) return null
+  // If it can't be read, the page itself says what's wrong.
+  if (session.data?.signedIn === false) return <SignInPage />
   const path = window.location.pathname
   if (path === '/inbox') return <InboxPage />
   if (path === '/issues') return <IssuesPage />
