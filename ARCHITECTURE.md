@@ -109,7 +109,7 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 - A repo in the path has to be selected and public, or the answer is 404. Lists are cut to those projects by `selected`.
 - Their requests run with `POP_PUBLIC_TOKEN`, which can't see private repos. The server refuses to use one with any scope but `read:project`. That scope is needed for the issues' status; it also lets the token read the owner's private Project boards, of which only the status of issues in visible repos is used.
 - The cache is kept per token, and answers go out as `no-store`, so what the owner read never reaches a visitor.
-- Each visitor has 200 requests, and gets one back every 3 seconds. All of them together have 1000, and get one back every 2 seconds, because GitHub counts them against the owner's own 5000 an hour. They're told apart by the `x-real-ip` header, which the host has to set itself, as Vercel does.
+- Each visitor has 200 requests, and gets one back every 3 seconds. All of them together have 1000, and get one back every 2 seconds, because GitHub counts them against the owner's own 5000 an hour. Each server counts on its own, and Vercel starts about ten for a burst of requests, so there a rule in its firewall counts for all of them (see Deployment and operations). They're told apart by the `x-real-ip` header, which the host has to set itself, as Vercel does.
 - Server errors say nothing about the cause; it goes to the server's log.
 
 The web app hides the Inbox, Settings and everything that changes something (`useOwner` in `web/src/api.ts`), but only for looks. Packages aren't shown to visitors either, as reading them takes a scope that shows private ones too.
@@ -256,13 +256,14 @@ GH_TOKEN=$(gh auth token) docker compose up        # or: podman compose up
 $env:GH_TOKEN = gh auth token; docker compose up   # Windows PowerShell
 ```
 
-Then open `http://localhost:4321`. The host's `gh` login can't be mounted (macOS and Windows keep it in the system keychain), so the token goes in as `GH_TOKEN` and never touches a file. The repo checkout is mounted at `/data`, so `projects.toml` stays in git and `git pull` syncs the selection between PCs. The clone cache (M4) is a named volume at `/cache/clones`. The image is built from `Containerfile` (Debian slim with `gh`, `git` and `bun`) and published by `.github/workflows/image.yml` on every push to `main`.
+Then open `http://localhost:4321`. The host's `gh` login can't be mounted (macOS and Windows keep it in the system keychain), so the token goes in as `GH_TOKEN` and never touches a file. The repo checkout is mounted at `/data`, so `projects.toml` is a file next to the code. With `POP_STORE_REPO` set, every PC and the online dashboard share one list instead. The clone cache (M4) is a named volume at `/cache/clones`. The image is built from `Containerfile` (Debian slim with `gh`, `git` and `bun`) and published by `.github/workflows/image.yml` on every push to `main`.
 
 **Native (for development).** `cargo run -p server` with `gh` logged in.
 
 **Online.** The same image runs as a container on Vercel's free plan, at the address in the README. The Vercel project is connected to this repo:
 
 - Every push to `main` builds a new version. Vercel's Deployment Checks hold it until the `rust` and `web` jobs of `ci.yml` pass, and only then does it get the address. Other branches aren't deployed (`vercel.json`), so the secrets are only ever used by code from `main`. GitHub holds no Vercel token.
+- A firewall rule on the project allows each IP address 500 requests to `/api/` every 10 minutes, the owner included. It is the only rate limit rule the free plan has, and it is not in the code: `vercel firewall rules list` shows it.
 - To go back to an earlier version: `vercel rollback`, or Instant Rollback on the project's page.
 - Its variables, for Production only: `POP_OWNER`, `POP_GITHUB_CLIENT_ID`, `POP_GITHUB_CLIENT_SECRET`, `POP_PUBLIC_TOKEN`, `POP_STORE_REPO`, `POP_STORE_TOKEN`, and `PORT=4321`, which tells Vercel where the server listens. Never `GH_TOKEN`: requests bring their own token. Without a sign-in the server doesn't start there.
 - A changed variable needs a new deployment. A new client secret signs everyone out.
@@ -310,6 +311,7 @@ Suggested order: M0 → M1 → M2 → M3 → M7 → M6 → M5 → M4 → M8 → 
 
 | Date | Decision | Why | Issue |
 |---|---|---|---|
+| 2026-12-28 | Online, requests are also limited by a rule in Vercel's firewall | The server's own limit counts per instance, and 260 quick requests went through ten of them without reaching it | #141 |
 | 2026-12-28 | Vercel builds `main` itself through its GitHub connection, and waits for CI with Deployment Checks, instead of a deploy job in GitHub Actions | A job would need a Vercel token in GitHub, and that token can change every project of the account | #141 |
 | 2026-12-27 | Visitors are read with their own token, limited to public data, instead of filtering what the owner's can see. The selection has a third token | If a filter is ever missed, there is nothing private to leak. The selection names private repos, so the visitors' token must not reach it | #139 |
 | 2026-12-27 | The session is an encrypted cookie that holds the owner's GitHub token, with `axum-extra` for the encryption; no session store and no refresh tokens | Online servers come and go, and nothing kept there can leak. When a token expires, signing in again is one click | #138 |
