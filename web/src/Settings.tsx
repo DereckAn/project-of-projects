@@ -174,7 +174,8 @@ type ConnectionInfo = {
   error: string | null
   tokenFromEnv: boolean
   modrinthToken: boolean
-  dataDir: string
+  /** The path of projects.toml, or the GitHub repo it's in. */
+  store: string
   cloneDir: string | null
 }
 
@@ -222,8 +223,8 @@ function Connection() {
               </p>
             )}
           </Row>
-          <Row label="Data folder" help="Holds projects.toml. POP_DATA_DIR changes it.">
-            <Code>{c.dataDir}</Code>
+          <Row label="Selected projects" help="Where the list is kept. POP_DATA_DIR or POP_STORE_REPO changes it.">
+            <Code>{c.store}</Code>
           </Row>
           <Row label="Clone folder" help="Used while initializing a repo. POP_CLONE_DIR changes it.">
             {c.cloneDir ? <Code>{c.cloneDir}</Code> : <p className="text-muted-foreground">Not set</p>}

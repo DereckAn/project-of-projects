@@ -45,7 +45,7 @@ impl Pop {
     /// branch's CI state. Start here to learn which repos there are or how they're all doing.
     #[tool(annotations(title = "List projects", read_only_hint = true))]
     async fn list_projects(&self) -> Answer {
-        let mut projects = selected()?;
+        let mut projects = selected().await?;
         projects.sort_by_key(|p| !p.pinned);
         let repos: Vec<String> = projects.iter().map(|p| p.repo.clone()).collect();
         let numbers = overview::overview(&repos).await.map_err(text)?.projects;
@@ -68,7 +68,7 @@ impl Pop {
     async fn list_ideas(&self, Parameters(args): Parameters<ListIdeasArgs>) -> Answer {
         let repos = match args.repo {
             Some(r) => vec![gh::parse_repo(&r)?.to_string()],
-            None => selected()?.into_iter().map(|p| p.repo).collect(),
+            None => selected().await?.into_iter().map(|p| p.repo).collect(),
         };
         answer(&ideas::list(&repos).await.map_err(text)?)
     }
@@ -108,14 +108,13 @@ fn text(e: impl Display) -> String {
 
 /// The selected projects; an error that names the file when there are none, since the
 /// usual cause is a `POP_DATA_DIR` that points somewhere else.
-fn selected() -> Result<Vec<store::Project>, String> {
-    let path = store::path();
-    let projects = store::load(&path).map_err(text)?;
+async fn selected() -> Result<Vec<store::Project>, String> {
+    let store = store::Store::from_env()?;
+    let projects = store.load().await.map_err(text)?;
     if projects.is_empty() {
         return Err(format!(
-            "no projects are selected in {}. Select some on the dashboard's Projects page, \
-             or point POP_DATA_DIR at the folder with projects.toml",
-            path.display()
+            "no projects are selected in {store}. Select some on the dashboard's Projects page, \
+             or point POP_DATA_DIR at the folder with projects.toml"
         ));
     }
     Ok(projects)

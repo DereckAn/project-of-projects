@@ -32,7 +32,7 @@ Non-goals for now: multi-user, a database.
 │ crates/mcp   (rmcp)   ─┼──► crates/core                │
 │                        │     ├─ gh.rs   shells out to `gh api` (GraphQL and REST)
 │                        │     ├─ meta.rs parses .project-metadata.mdx (front matter)
-│                        │     ├─ store.rs reads/writes projects.toml
+│                        │     ├─ store.rs reads/writes projects.toml, on disk or in a private GitHub repo
 │                        │     ├─ activity.rs one query per project: commits, issues, PRs, releases
 │                        │     ├─ overview.rs one query for all selected projects: numbers, failing CI, recent activity
 │                        │     ├─ ideas.rs    `idea` issues: create, list across projects
@@ -58,7 +58,7 @@ Non-goals for now: multi-user, a database.
 | `crates/mcp` | MCP server over stdio so Claude can list projects, read activity and add ideas. |
 | `web/` | Dashboard UI. |
 | `skills/project-of-projects/` | Claude skill: how to use the MCP tools together with `/gh-issue-flow`. |
-| `projects.toml` | The list of selected repos (git-tracked, hand-editable). |
+| `projects.toml` | The list of selected repos (hand-editable), in a local folder or in a private GitHub repo. |
 
 ### How "initialized" is checked
 
@@ -140,7 +140,7 @@ compose.yaml            # works with `docker compose` and `podman compose`
 
 ## Data model
 
-`projects.toml`, the only stored state. Everything else is read live from GitHub.
+`projects.toml`, the only stored state. Everything else is read live from GitHub. It's a file in `POP_DATA_DIR`, or, for a server that loses its files, in the private repo `POP_STORE_REPO`: each change there is a commit, reads go through the cache like the rest of GitHub's data, and GitHub refuses a change that started from an old version of the file.
 
 ```toml
 [[project]]
@@ -155,7 +155,7 @@ pinned = true           # optional, shows first
 |---|---|
 | `GET /api/repos` | All my repos + `initialized` flag, `initPr` (the open pull request that initializes it), cover path, metadata `status`, open/closed issue counts, default-branch CI state, latest release (tag, date, downloads) and package types (null when packages can't be read) |
 | `GET /api/overview` | Open and closed issues, ideas, open PRs and commits in the last 7 days, in total and per selected project; each project's CI state, last commit (merges skipped) and commits in the last 26 weeks; projects with failing default-branch CI; the 15 latest commits, issues and PRs of each project |
-| `GET /api/connection` | Scopes the `gh` login lacks, read from GitHub's `X-OAuth-Scopes` header (null when the token doesn't list them, or with an `error`), whether the token comes from the environment, whether a Modrinth token is set, and the data and clone folders |
+| `GET /api/connection` | Scopes the `gh` login lacks, read from GitHub's `X-OAuth-Scopes` header (null when the token doesn't list them, or with an `error`), whether the token comes from the environment, whether a Modrinth token is set, where the selection is kept, and the clone folder |
 | `POST /api/refresh` | Clears the GitHub cache (the Refresh button); responses built from GitHub data carry `x-synced-at` (Unix seconds of the oldest data used) |
 | `GET /api/projects` | Selected projects with summary stats |
 | `POST /api/projects` `{repo}` | Select (400 if not initialized) |
@@ -210,6 +210,7 @@ Served over stdio by `crates/mcp`, from the same `projects.toml` and `gh` login 
 | `POP_CACHE_TTL` | `60` | Seconds to cache GitHub responses |
 | `POP_CLONE_DIR` | `~/.cache/project-of-projects/clones` | Where repos are cloned for a moment to run projects-cli |
 | `POP_DATA_DIR` | current directory | Folder holding `projects.toml` (the repo checkout, mounted at `/data` in the container) |
+| `POP_STORE_REPO` | unset | Private GitHub repo (`owner/name`) that holds `projects.toml` instead of `POP_DATA_DIR`. It can be empty; a public one is refused. Reading it needs a token that can see it, changing the selection one that can write to it |
 | `MODRINTH_TOKEN` | unset | Modrinth token with the `VERSION_CREATE` scope; only for publishing mod versions there |
 | `GH_TOKEN` | unset | Used by `gh` inside the container; set from the host with `gh auth token` |
 
@@ -277,6 +278,7 @@ Suggested order: M0 → M1 → M2 → M3 → M7 → M6 → M5 → M4 → M8 → 
 
 | Date | Decision | Why | Issue |
 |---|---|---|---|
+| 2026-12-27 | Online, the selection is a `projects.toml` in a private GitHub repo (`POP_STORE_REPO`); locally it stays a file | Same format and still no database, git history keeps every change, and the names of private projects stay private | #137 |
 | 2026-12-27 | The online dashboard runs on Vercel's free plan, as a container. Settles the host left open for #136; Google Cloud Run is the fallback if Vercel's container beta doesn't last | The existing image works there without changes to the server, starts in under a second, and the domain and the owner's other sites are already on Vercel. Cloud Run takes uploads up to 32 MB, but needs a second cloud account | #136 |
 | 2026-12-27 | Settings live in the browser's `localStorage`, not on the server | They're about how one browser shows things, there is no database, and visitors of the online dashboard (#135) can have their own | #134 |
 | 2026-12-27 | Weeks start on Monday and dates read "Dec 27, 2026" unless Settings says otherwise; dates are always in English, not in the browser's language. The Calendar started on Sunday before | The reference and the other week views start on Monday, and the rest of the page is in English | #134 |

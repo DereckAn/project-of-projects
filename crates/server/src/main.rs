@@ -1,7 +1,7 @@
 //! Local dashboard server: JSON API under /api, the built web/ app everywhere else.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use axum::extract::multipart::{Field, Multipart, MultipartError};
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
@@ -24,7 +24,7 @@ use pop_core::overview::{self, Overview};
 use pop_core::project::{self, ProjectOverview};
 use pop_core::pulls::{self, PullDetail};
 use pop_core::releases::{self, NewRelease, Published};
-use pop_core::store::{self, StoreError};
+use pop_core::store::{self, Store, StoreError};
 use pop_core::tempdir::TempDir;
 use pop_core::timeline;
 use serde::Deserialize;
@@ -33,10 +33,7 @@ use tokio::io::AsyncWriteExt;
 use tower_http::services::{ServeDir, ServeFile};
 
 struct AppState {
-    /// `$POP_DATA_DIR/projects.toml`.
-    store: PathBuf,
-    /// Serializes read-modify-write of projects.toml.
-    store_lock: Mutex<()>,
+    store: Store,
 }
 
 type Shared = Arc<AppState>;
@@ -48,8 +45,7 @@ async fn main() {
         Err(_) => 4321,
     };
     let state = Arc::new(AppState {
-        store: store::path(),
-        store_lock: Mutex::new(()),
+        store: Store::from_env().expect("can't tell where projects.toml is"),
     });
 
     // Run from the repo root (as `cargo run -p server` does). Unknown paths get
@@ -228,13 +224,12 @@ async fn connection(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
         Err(e) => (None, Some(e.to_string())),
     };
     let is_set = |name| std::env::var_os(name).is_some_and(|v| !v.is_empty());
-    let data = std::path::absolute(&s.store)?;
     Ok(Json(json!({
         "missingScopes": missing,
         "error": error,
         "tokenFromEnv": is_set("GH_TOKEN") || is_set("GITHUB_TOKEN"),
         "modrinthToken": modrinth::has_token(),
-        "dataDir": data.parent(),
+        "store": s.store.to_string(),
         "cloneDir": init::clone_dir().ok(),
     })))
 }
@@ -245,8 +240,8 @@ async fn repos(Query(r): Query<Refresh>) -> Result<Json<Vec<gh::Repo>>, ApiError
 }
 
 /// The selected projects, pinned first; otherwise in the order they were selected.
-fn ordered_projects(s: &AppState) -> Result<Vec<store::Project>, StoreError> {
-    let mut projects = store::load(&s.store)?;
+async fn ordered_projects(s: &AppState) -> Result<Vec<store::Project>, StoreError> {
+    let mut projects = s.store.load().await?;
     projects.sort_by_key(|p| !p.pinned);
     Ok(projects)
 }
@@ -257,12 +252,16 @@ async fn get_overview(
     Query(r): Query<Refresh>,
 ) -> Result<Json<Overview>, ApiError> {
     r.apply();
-    let repos: Vec<String> = ordered_projects(&s)?.into_iter().map(|p| p.repo).collect();
+    let repos: Vec<String> = ordered_projects(&s)
+        .await?
+        .into_iter()
+        .map(|p| p.repo)
+        .collect();
     Ok(Json(overview::overview(&repos).await?))
 }
 
 async fn list_projects(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
-    let projects = ordered_projects(&s)?;
+    let projects = ordered_projects(&s).await?;
     // `added` is a TOML date; send it as "YYYY-MM-DD".
     let list: Vec<Value> = projects
         .iter()
@@ -296,8 +295,7 @@ async fn select_project(
             ),
         ));
     }
-    let _guard = s.store_lock.lock().unwrap();
-    let added = store::select(&s.store, repo)?;
+    let added = s.store.select(repo).await?;
     Ok(if added {
         StatusCode::CREATED
     } else {
@@ -381,8 +379,10 @@ async fn update_project(
     Path((owner, repo)): Path<(String, String)>,
     Json(body): Json<UpdateBody>,
 ) -> Result<StatusCode, ApiError> {
-    let _guard = s.store_lock.lock().unwrap();
-    if store::set_pinned(&s.store, &format!("{owner}/{repo}"), body.pinned)? {
+    if s.store
+        .set_pinned(&format!("{owner}/{repo}"), body.pinned)
+        .await?
+    {
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(ApiError(
@@ -396,8 +396,7 @@ async fn unselect_project(
     State(s): State<Shared>,
     Path((owner, repo)): Path<(String, String)>,
 ) -> Result<StatusCode, ApiError> {
-    let _guard = s.store_lock.lock().unwrap();
-    if store::unselect(&s.store, &format!("{owner}/{repo}"))? {
+    if s.store.unselect(&format!("{owner}/{repo}")).await? {
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(ApiError(
@@ -624,7 +623,7 @@ async fn list_ideas(
     Query(r): Query<Refresh>,
 ) -> Result<Json<Vec<Idea>>, ApiError> {
     r.apply();
-    let repos: Vec<String> = store::load(&s.store)?.into_iter().map(|p| p.repo).collect();
+    let repos: Vec<String> = s.store.load().await?.into_iter().map(|p| p.repo).collect();
     Ok(Json(ideas::list(&repos).await?))
 }
 
@@ -731,7 +730,7 @@ async fn get_board(
     Query(r): Query<Refresh>,
 ) -> Result<Json<Board>, ApiError> {
     r.apply();
-    let repos: Vec<String> = store::load(&s.store)?.into_iter().map(|p| p.repo).collect();
+    let repos: Vec<String> = s.store.load().await?.into_iter().map(|p| p.repo).collect();
     Ok(Json(board::board(&repos).await?))
 }
 
@@ -755,7 +754,7 @@ async fn get_calendar(
             "from and to must be RFC 3339 times, from before to".into(),
         )
     })?;
-    let repos: Vec<String> = store::load(&s.store)?.into_iter().map(|p| p.repo).collect();
+    let repos: Vec<String> = s.store.load().await?.into_iter().map(|p| p.repo).collect();
     Ok(Json(calendar::calendar(&repos, range).await?))
 }
 
@@ -765,7 +764,11 @@ async fn get_timeline(
     Query(r): Query<Refresh>,
 ) -> Result<Json<Vec<timeline::Project>>, ApiError> {
     r.apply();
-    let repos: Vec<String> = ordered_projects(&s)?.into_iter().map(|p| p.repo).collect();
+    let repos: Vec<String> = ordered_projects(&s)
+        .await?
+        .into_iter()
+        .map(|p| p.repo)
+        .collect();
     Ok(Json(timeline::timeline(&repos).await?))
 }
 
@@ -833,7 +836,7 @@ async fn list_notifications(
     Query(q): Query<NotificationsQuery>,
 ) -> Result<Json<Vec<Notification>>, ApiError> {
     r.apply();
-    let repos: Vec<String> = store::load(&s.store)?.into_iter().map(|p| p.repo).collect();
+    let repos: Vec<String> = s.store.load().await?.into_iter().map(|p| p.repo).collect();
     Ok(Json(notifications::list(&repos, q.all.is_some()).await?))
 }
 
@@ -844,7 +847,7 @@ async fn read_notification(Path(id): Path<u64>) -> Result<StatusCode, ApiError> 
 
 /// Marks everything in the selected projects as read; other repos are left alone.
 async fn read_all_notifications(State(s): State<Shared>) -> Result<StatusCode, ApiError> {
-    let repos: Vec<String> = store::load(&s.store)?.into_iter().map(|p| p.repo).collect();
+    let repos: Vec<String> = s.store.load().await?.into_iter().map(|p| p.repo).collect();
     notifications::mark_all_read(&repos).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -889,7 +892,12 @@ impl From<std::io::Error> for ApiError {
 
 impl From<StoreError> for ApiError {
     fn from(e: StoreError) -> Self {
-        Self(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+        let status = match e {
+            // As when GitHub fails anywhere else.
+            StoreError::Gh(_) => StatusCode::BAD_GATEWAY,
+            _ => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        Self(status, e.to_string())
     }
 }
 
