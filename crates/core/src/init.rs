@@ -111,7 +111,7 @@ pub async fn open_pr(repo: &str, answers: &Metadata, images: &[PathBuf]) -> Resu
 }
 
 /// `$POP_CLONE_DIR`, by default `~/.cache/project-of-projects/clones`.
-fn clone_dir() -> Result<PathBuf, String> {
+pub fn clone_dir() -> Result<PathBuf, String> {
     if let Some(dir) = std::env::var_os("POP_CLONE_DIR") {
         // Absolute, because the CLI runs from inside the clone.
         return std::path::absolute(dir).map_err(|e| format!("bad POP_CLONE_DIR: {e}"));

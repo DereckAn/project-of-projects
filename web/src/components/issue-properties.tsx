@@ -10,7 +10,7 @@ import { PersonAvatar } from '@/components/person-avatar'
 import { type Milestone, PropertiesPanel, PropertyRow } from '@/components/property'
 import { type Status, StatusIcon } from '@/components/status-icon'
 import { Menu, MenuCheckboxItem, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from '@/components/ui/menu'
-import { dueDate } from '@/lib/calendar'
+import { dueDate, formatDate, formatDateTime } from '@/lib/calendar'
 import { closedAs } from '@/lib/issue'
 import { repoName } from '@/lib/project'
 
@@ -125,8 +125,8 @@ export function IssueProperties({ repo, issue: i }: { repo: string; issue: Issue
             <PersonAvatar login={i.author} avatarUrl={i.authorAvatar} className="size-[18px]!" />
             <span className="truncate">{i.author ?? 'unknown'}</span>
           </span>
-          <time dateTime={i.createdAt} title={new Date(i.createdAt).toLocaleString()} className="shrink-0">
-            Created {new Date(i.createdAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}
+          <time dateTime={i.createdAt} title={formatDateTime(i.createdAt)} className="shrink-0">
+            Created {formatDate(i.createdAt)}
           </time>
         </>
       }

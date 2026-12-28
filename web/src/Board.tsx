@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from '@/components/ui/menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { type Board, BOARD_KEY, type Card, useBoard } from '@/lib/board'
-import { dayKey, dueKey, keyToDate } from '@/lib/calendar'
+import { dayKey, dueKey, formatDateTime, formatDay, keyToDate } from '@/lib/calendar'
 import { issueHref } from '@/lib/issue'
 import { projectCode, projectColor, repoName } from '@/lib/project'
 import { cn, timeAgo } from '@/lib/utils'
@@ -236,13 +236,13 @@ function CardItem({
       }}
       onDragEnd={() => onDrag(null)}
       className={cn(
-        'cursor-grab rounded-[14px] border bg-card p-3 text-xs text-muted-foreground active:cursor-grabbing',
+        'cursor-grab rounded-[14px] border bg-card p-3 text-xs compact:py-1.5 text-muted-foreground active:cursor-grabbing',
         saving && 'opacity-60',
       )}
     >
       <div className="mb-1 flex h-4 items-center gap-2">
         <span className="font-mono">#{c.number}</span>
-        <time dateTime={c.createdAt} title={`Opened ${new Date(c.createdAt).toLocaleString()}`} className="ml-auto text-subtle">
+        <time dateTime={c.createdAt} title={`Opened ${formatDateTime(c.createdAt)}`} className="ml-auto text-subtle">
           {timeAgo(new Date(c.createdAt).getTime(), now)}
         </time>
         {/* The way to move a card by keyboard or touch. */}
@@ -275,7 +275,7 @@ function CardItem({
         {c.title}
       </a>
       {c.summary && <p className="mt-0.5 truncate">{c.summary}</p>}
-      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+      <div className="mt-2 flex flex-wrap items-center gap-1.5 compact:mt-1">
         <a
           href={`/projects/${c.repo}`}
           draggable={false}
@@ -288,11 +288,11 @@ function CardItem({
           <LabelBadge key={l.name} label={l} />
         ))}
       </div>
-      <div className="mt-2.5 flex min-h-7.5 items-center gap-3 border-t pt-2">
+      <div className="mt-2.5 flex min-h-7.5 items-center gap-3 border-t pt-2 compact:mt-1.5 compact:min-h-6 compact:pt-1">
         {c.dueOn && (
           <span className={cn('flex items-center gap-1', late && 'text-red-400')} title={late ? 'Was due' : 'Due'}>
             <CalendarBlankIcon className="size-3.5" aria-label={late ? 'Was due' : 'Due'} />
-            {keyToDate(dueKey(c.dueOn)).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+            {formatDay(keyToDate(dueKey(c.dueOn)), { month: 'short', day: 'numeric' })}
           </span>
         )}
         {c.subIssues.total > 0 && (

@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label'
 import { PersonAvatar } from '@/components/person-avatar'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
+import { formatDate } from '@/lib/calendar'
 import { issueHref } from '@/lib/issue'
 import { projectColor, repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
@@ -19,7 +20,6 @@ import { getJson, type Idea, useIdeas } from './api'
 
 type NewIdea = { number: number; url: string }
 
-const date = (iso: string) => new Date(iso).toLocaleDateString()
 
 /** /ideas: open ideas across the selected projects, grouped by project. */
 export default function IdeasPage() {
@@ -114,7 +114,7 @@ export default function IdeasPage() {
                 </h2>
                 <ul className="divide-y border-b">
                   {items.map((i) => (
-                    <li key={i.number} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-3 text-sm">
+                    <li key={i.number} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-3 text-sm compact:py-1.5">
                       <LightbulbIcon className="size-4 shrink-0 self-center text-amber-400" />
                       <span className="w-12 shrink-0 font-mono text-xs text-muted-foreground">#{i.number}</span>
                       <div className="min-w-0 flex-1">
@@ -127,7 +127,7 @@ export default function IdeasPage() {
                       </div>
                       <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                         <PersonAvatar login={i.author} avatarUrl={i.authorAvatar} />
-                        {date(i.createdAt)}
+                        {formatDate(i.createdAt)}
                       </span>
                     </li>
                   ))}

@@ -24,7 +24,7 @@ Non-goals for now: multi-user, a database.
             │  web/ (React + Vite)                     │
             │  Dashboard · Inbox · Projects ·          │
             │  Issues · Board · Calendar · Timeline ·  │
-            │  Ideas                                   │
+            │  Ideas · Settings                        │
             └───────────────┬─────────────────────────┘
                             │ HTTP JSON (localhost)
 ┌───────────────────────────▼───────────────────────────┐
@@ -66,7 +66,7 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 
 ### Key flows
 
-**Dashboard (`/`).** `GET /api/overview` → a strip of numbers, commits per week for the last 26 weeks, a "needs attention" list (failing default-branch CI, then projects with open PRs) and recent activity. `GET /api/board` adds what's in progress, for the progress graph. `GET /api/calendar` fills two cards about this week, Monday to Sunday: a small timeline with one bar per project over the days with something due, released, merged, closed or in progress, and a week calendar that lists the chosen day. The Calendar page shares their parts in `web/src/lib/entries.ts`. A projects table (progress, CI, last commit, open issues) can be searched, and three lists show the first items of the Issues, Inbox and Ideas pages, from the same data as those. One project filter applies to everything on the page. The charts are Baby UI's Line Chart with Chart Brush and Ring Chart, reduced to what the page uses, in `web/src/components/charts/`. New cards use `DashboardCard`.
+**Dashboard (`/dashboard`).** `/` opens the start page chosen in Settings, by default the Dashboard; the page's own links use `/dashboard`. `GET /api/overview` → a strip of numbers, commits per week for the last 26 weeks, a "needs attention" list (failing default-branch CI, then projects with open PRs) and recent activity. `GET /api/board` adds what's in progress, for the progress graph. `GET /api/calendar` fills two cards about this week, from the first day set in Settings: a small timeline with one bar per project over the days with something due, released, merged, closed or in progress, and a week calendar that lists the chosen day. The Calendar page shares their parts in `web/src/lib/entries.ts`. A projects table (progress, CI, last commit, open issues) can be searched, and three lists show the first items of the Issues, Inbox and Ideas pages, from the same data as those. One project filter applies to everything on the page. The charts are Baby UI's Line Chart with Chart Brush and Ring Chart, reduced to what the page uses, in `web/src/components/charts/`. New cards use `DashboardCard`.
 
 **Inbox (`/inbox`).** `GET /api/notifications?all` → All / Unread / Mentions tabs grouped by day, with a detail pane. The sidebar's unread badge uses the same query. Marking as read updates GitHub first, then the page.
 
@@ -80,7 +80,9 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 
 **Calendar (`/calendar`).** `GET /api/calendar?from=&to=` → a month or a week of milestone due dates, releases, merged PRs and closed issues, with a detail list for the chosen day. Open issues show on their milestone's due date. Issues and PRs open their page here, releases the project's Releases tab, milestones GitHub. The browser sends the period and sorts entries into days in the user's time zone. Due dates are the exception: GitHub sends midnight UTC and means that calendar day, so only the date part is read (`web/src/lib/calendar.ts`).
 
-**Timeline (`/timeline`).** `GET /api/timeline` → one bar per selected project with its share of closed issues, on an axis that scrolls sideways, by week, month or quarter. A project expands into its issues. GitHub issues have no start or due date, so a bar runs from the day the issue was opened to the day it closed; an open one ends at its milestone's due date, or today (dashed) without one. Milestones and releases are markers on the project's bar: a milestone sits on the day it closed, else its due date, else today. Statuses are read as on the Board.
+**Timeline (`/timeline`).** `GET /api/timeline` → one bar per selected project with its share of closed issues, on an axis that scrolls sideways, by week, month or quarter. Weeks start on the day set in Settings; the quarter view numbers each with the ISO week most of its days are in. A project expands into its issues. GitHub issues have no start or due date, so a bar runs from the day the issue was opened to the day it closed; an open one ends at its milestone's due date, or today (dashed) without one. Milestones and releases are markers on the project's bar: a milestone sits on the day it closed, else its due date, else today. Statuses are read as on the Board.
+
+**Settings (`/settings`).** Compact rows, reduced motion, start page, first day of the week and date format, kept in the browser's `localStorage` by `web/src/lib/settings.ts`. A change applies at once, also in other open tabs: `App` reads the settings, so the whole page is drawn again. Compact rows and reduced motion are attributes on `<html>`, which the `compact:` Tailwind variant and one rule in `index.css` read. The system's own reduced-motion preference always counts. Dates go through the `format…` helpers in `web/src/lib/calendar.ts`. `GET /api/connection` fills the read-only Connection card: permissions the login lacks with the command that adds them, whether there is a Modrinth token (never the token), and the folders in use.
 
 **Issue (`/projects/{owner}/{repo}/issues/{n}`).** One issue: body, sub-issues with their status and progress, activity, a properties panel, a comment box, and close / reopen. Statuses are read as on the Board, with the issue's own board also for sub-issues in other repos. Status, assignees, labels and milestone can be changed in the panel: a change shows at once and goes back if GitHub refuses it. Labels and assignees are sent one at a time, not as a whole list, so an outdated page can't undo what changed elsewhere. A new sub-issue goes on its parent's milestone and boards. Bodies are HTML that GitHub already sanitized. Previous / next follow the list the issue was opened from, kept in the tab's `sessionStorage`.
 
@@ -153,6 +155,7 @@ pinned = true           # optional, shows first
 |---|---|
 | `GET /api/repos` | All my repos + `initialized` flag, `initPr` (the open pull request that initializes it), cover path, metadata `status`, open/closed issue counts, default-branch CI state, latest release (tag, date, downloads) and package types (null when packages can't be read) |
 | `GET /api/overview` | Open and closed issues, ideas, open PRs and commits in the last 7 days, in total and per selected project; each project's CI state, last commit (merges skipped) and commits in the last 26 weeks; projects with failing default-branch CI; the 15 latest commits, issues and PRs of each project |
+| `GET /api/connection` | Scopes the `gh` login lacks, read from GitHub's `X-OAuth-Scopes` header (null when the token doesn't list them, or with an `error`), whether the token comes from the environment, whether a Modrinth token is set, and the data and clone folders |
 | `POST /api/refresh` | Clears the GitHub cache (the Refresh button); responses built from GitHub data carry `x-synced-at` (Unix seconds of the oldest data used) |
 | `GET /api/projects` | Selected projects with summary stats |
 | `POST /api/projects` `{repo}` | Select (400 if not initialized) |
@@ -266,6 +269,8 @@ Suggested order: M0 → M1 → M2 → M3 → M7 → M6 → M5 → M4 → M8 → 
 
 | Date | Decision | Why | Issue |
 |---|---|---|---|
+| 2026-12-27 | Settings live in the browser's `localStorage`, not on the server | They're about how one browser shows things, there is no database, and visitors of the online dashboard (#135) can have their own | #134 |
+| 2026-12-27 | Weeks start on Monday and dates read "Dec 27, 2026" unless Settings says otherwise; dates are always in English, not in the browser's language. The Calendar started on Sunday before | The reference and the other week views start on Monday, and the rest of the page is in English | #134 |
 | 2026-12-27 | Every page follows the [reference dashboard](https://nextjs-project-management-dashboard-kivo.shadcnadmin.com/) closely, down to sizes, spacing and colors, measured from its dark theme. Still our own code on shadcn/ui, none from the template | The owner wants that look, and small differences add up | #119 |
 | 2026-12-27 | Charts come from Baby UI (Apache-2.0), cut down by hand to the two in use instead of installed whole | The owner picked their look. The full install was 37 files, 5,800 lines and seven packages; the version here is about 950 lines and `d3-shape`. Updates from Baby UI have to be copied by hand | #127 |
 | 2026-12-27 | Phosphor icons instead of lucide | The reference uses them, and every icon has a filled version for the active page | #121 |

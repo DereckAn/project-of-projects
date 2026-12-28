@@ -17,6 +17,7 @@ import { AppShell, Notice, PageHeader, ProjectChip, RefreshButton } from '@/comp
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { formatDateTime } from '@/lib/calendar'
 import { linkTo, localHref } from '@/lib/issue'
 import { repoName } from '@/lib/project'
 import { cn, groupByDay, timeAgo } from '@/lib/utils'
@@ -180,7 +181,7 @@ function Days({
                     type="button"
                     aria-pressed={n.id === selectedId}
                     onClick={() => onSelect(n.id)}
-                    className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-pressed:bg-muted/60"
+                    className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm compact:py-1 outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-pressed:bg-muted/60"
                   >
                     <span className={cn('size-2 shrink-0 rounded-full', n.unread && 'bg-brand')}>
                       {n.unread && <span className="sr-only">Unread</span>}
@@ -220,7 +221,7 @@ function Detail({ n, saving, onRead }: { n: Notification; saving: boolean; onRea
       </div>
       <h2 className="text-sm font-semibold break-words">{n.title}</h2>
       <p className="text-sm text-muted-foreground">
-        {reasonOf(n.reason)} · {new Date(n.updatedAt).toLocaleString()}
+        {reasonOf(n.reason)} · {formatDateTime(n.updatedAt)}
       </p>
       <div className="flex flex-wrap gap-2">
         <a {...linkTo(n.url)} className={buttonVariants({ size: 'sm' })}>

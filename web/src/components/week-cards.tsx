@@ -4,13 +4,12 @@ import { useNow } from '@/api'
 import { CardLink, DashboardCard } from '@/components/dashboard-card'
 import { EntryList } from '@/components/entry-list'
 import { Skeleton } from '@/components/ui/skeleton'
-import { dayKey } from '@/lib/calendar'
+import { dayKey, formatDay, formatRange } from '@/lib/calendar'
 import { countText, type Entry, entryDay, groupEntries, KINDS } from '@/lib/entries'
 import { projectColor, repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
 
-const range = (week: Date[]) =>
-  new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).formatRange(week[0], week[6])
+const range = (week: Date[]) => formatRange(week[0], week[6], { month: 'short', day: 'numeric' })
 
 /** The Dashboard's small timeline: per project, the days of this week with something on them. */
 export function WeekTimeline({
@@ -61,7 +60,7 @@ export function WeekTimeline({
                 aria-current={i === today ? 'date' : undefined}
                 className={cn(i === today && 'font-semibold text-foreground')}
               >
-                <span className="max-sm:hidden">{d.toLocaleDateString(undefined, { weekday: 'short' })} </span>
+                <span className="max-sm:hidden">{formatDay(d, { weekday: 'short' })} </span>
                 {d.getDate()}
               </li>
             ))}
@@ -138,7 +137,7 @@ function ProjectRow({
 export function WeekCalendar({ week, entries }: { week: Date[]; entries: Entry[] | undefined }) {
   const today = dayKey(new Date(useNow(60_000)))
   const [selected, setSelected] = useState(today)
-  // The chosen day is in an earlier week when the page stays open past Sunday.
+  // The chosen day is in an earlier week when the page stays open into the next one.
   const day = week.find((d) => dayKey(d) === selected) ?? week.find((d) => dayKey(d) === today)!
   const byDay = groupEntries(entries ?? [])
   const list = byDay.get(dayKey(day)) ?? []
@@ -155,12 +154,12 @@ export function WeekCalendar({ week, entries }: { week: Date[]; entries: Entry[]
               type="button"
               aria-pressed={d === day}
               aria-current={key === today ? 'date' : undefined}
-              aria-label={`${d.toLocaleDateString(undefined, { dateStyle: 'full' })}, ${has.length} ${has.length === 1 ? 'entry' : 'entries'}`}
+              aria-label={`${formatDay(d, { dateStyle: 'full' })}, ${has.length} ${has.length === 1 ? 'entry' : 'entries'}`}
               onClick={() => setSelected(key)}
               className="flex flex-col items-center gap-1 rounded-xl py-1.5 text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-[color-mix(in_oklab,var(--card),var(--brand)_18%)]"
             >
               <span className="text-[10px] leading-[10px] text-muted-foreground">
-                {d.toLocaleDateString(undefined, { weekday: 'narrow' })}
+                {formatDay(d, { weekday: 'narrow' })}
               </span>
               <span
                 className={cn(
@@ -181,7 +180,7 @@ export function WeekCalendar({ week, entries }: { week: Date[]; entries: Entry[]
         })}
       </div>
       <h3 className="mb-3 text-sm font-medium" aria-live="polite">
-        {day.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}
+        {formatDay(day, { weekday: 'long', month: 'short', day: 'numeric' })}
         <span className="ml-2 text-xs font-normal text-muted-foreground">
           {!entries ? 'Loading…' : list.length === 0 ? 'Nothing on this day' : `${list.length} ${list.length === 1 ? 'entry' : 'entries'}`}
         </span>

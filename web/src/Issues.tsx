@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { type Card, useBoard } from '@/lib/board'
-import { dayKey, dueKey, keyToDate } from '@/lib/calendar'
+import { dayKey, dueKey, formatDay, keyToDate } from '@/lib/calendar'
 import { issueHref, rememberList } from '@/lib/issue'
 import { repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
@@ -151,7 +151,7 @@ function IssueRow({ issue: i, today, onOpen }: { issue: Card; today: string; onO
   const late = i.dueOn && i.status !== 'done' && dueKey(i.dueOn) < today
   return (
     // The title's link covers the row; the project's is above it.
-    <li className="relative flex min-h-10 items-center gap-2.5 border-t px-4 py-1.5 text-sm hover:bg-muted/50">
+    <li className="relative flex min-h-10 items-center gap-2.5 border-t px-4 py-1.5 compact:min-h-8 compact:py-0.5 text-sm hover:bg-muted/50">
       <StatusIcon status={i.status} />
       <span className="w-12 shrink-0 font-mono text-xs text-muted-foreground max-sm:hidden">#{i.number}</span>
       <a
@@ -176,7 +176,7 @@ function IssueRow({ issue: i, today, onOpen }: { issue: Card; today: string; onO
       <span className={cn('w-12 shrink-0 text-right text-xs text-muted-foreground max-sm:hidden', late && 'text-red-400')}>
         {i.dueOn && (
           <time dateTime={dueKey(i.dueOn)} title={late ? 'Its milestone was due' : 'Its milestone is due'}>
-            {keyToDate(dueKey(i.dueOn)).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+            {formatDay(keyToDate(dueKey(i.dueOn)), { month: 'short', day: 'numeric' })}
           </time>
         )}
       </span>

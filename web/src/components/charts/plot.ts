@@ -1,6 +1,7 @@
 // From Baby UI (https://baby-ui.nexonauts.com, Apache-2.0, see LICENSE), reduced to what these charts use.
 
 import { useLayoutEffect, useRef, useState } from 'react'
+import { formatDay } from '@/lib/calendar'
 
 export type Size = { width: number; height: number }
 /** The width and height of an element, kept up to date. */
@@ -20,7 +21,7 @@ export function useSize() {
 export type Point = { date: Date; value: number }
 
 export const MARGIN = { top: 16, right: 16, bottom: 32, left: 44 }
-export const dayLabel = (d: Date) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+export const dayLabel = (d: Date) => formatDay(d, { month: 'short', day: 'numeric' })
 
 /** Where `time` falls between the first and last date, in pixels. */
 export const dateScale = (from: Date, to: Date, width: number) => (d: Date) =>

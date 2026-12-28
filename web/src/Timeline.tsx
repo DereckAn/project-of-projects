@@ -14,9 +14,22 @@ import { Segmented } from '@/components/segmented'
 import { type Status, StatusIcon } from '@/components/status-icon'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { addDays, dayKey, daysBetween, dueDate, dueKey, isoWeek, keyToDate, monday } from '@/lib/calendar'
+import {
+  addDays,
+  dayKey,
+  daysBetween,
+  dueDate,
+  dueKey,
+  formatDate,
+  formatDay,
+  isoWeek,
+  keyToDate,
+  weekDays,
+  weekStart,
+} from '@/lib/calendar'
 import { issueHref, rememberList } from '@/lib/issue'
 import { projectColor, repoName } from '@/lib/project'
+import { reducedMotion } from '@/lib/settings'
 import { cn } from '@/lib/utils'
 
 import { getJson, useNow } from './api'
@@ -55,7 +68,7 @@ type Issue = {
 const ZOOMS = { week: 40, month: 16, quarter: 6 }
 type Zoom = keyof typeof ZOOMS
 
-/** The days on screen: from `first`, a Monday, for `days` days. */
+/** The days on screen: from `first`, which starts a week, for `days` days. */
 type Axis = { first: Date; days: number; today: Date; zoom: Zoom }
 
 /** Pixels from the axis' start to the start of a day. */
@@ -67,6 +80,8 @@ const xOf = (axis: Axis, day: Date) => daysBetween(axis.first, day) * ZOOMS[axis
  */
 const barPadding = (left: number, width: number, gap: number, room: number) =>
   `clamp(${gap}px, var(--x, 0px) - ${left - gap}px, ${Math.max(gap, width - room)}px)`
+
+const isWeekend = (d: Date) => d.getDay() % 6 === 0
 
 /** Local midnight of the day a time falls on. */
 const dayOf = (time: string) => keyToDate(dayKey(new Date(time)))
@@ -86,14 +101,14 @@ function span(projects: Project[], today: Date): [Date, Date] | null {
   return [days.reduce((a, b) => (a < b ? a : b)), days.reduce((a, b) => (a > b ? a : b))]
 }
 
-const monthLabel = (d: Date) => d.toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
+const monthLabel = (d: Date) => formatDay(d, { month: 'short', year: 'numeric' })
 const issueCount = (n: number) => `${n} ${n === 1 ? 'issue' : 'issues'}`
 
 /** Puts a day a third of the way across the axis. */
 function scrollToDay(el: HTMLElement | null, x: number, behavior: ScrollBehavior) {
   if (!el) return
   const left = parseInt(getComputedStyle(el).getPropertyValue('--left'))
-  el.scrollTo({ left: x - (el.clientWidth - left) * 0.35, behavior })
+  el.scrollTo({ left: x - (el.clientWidth - left) * 0.35, behavior: reducedMotion() ? 'instant' : behavior })
 }
 
 /** /timeline: the selected projects and their issues on one time axis. */
@@ -109,8 +124,8 @@ export default function TimelinePage() {
   // Half a year each way, so there is always something to scroll to.
   const from = addDays(today, -182)
   const to = addDays(today, 182)
-  const first = monday(range && range[0] < from ? range[0] : from)
-  const end = addDays(monday(range && range[1] > to ? range[1] : to), 7)
+  const first = weekStart(range && range[0] < from ? range[0] : from)
+  const end = addDays(weekStart(range && range[1] > to ? range[1] : to), 7)
   const axis: Axis = { first, days: daysBetween(first, end), today, zoom }
 
   const expandable = projects.filter((p) => p.issues.length > 0).map((p) => p.repo)
@@ -166,7 +181,7 @@ export default function TimelinePage() {
               className="overflow-x-auto [--left:76px] [scrollbar-width:thin] sm:[--left:200px] xl:[--left:248px]"
             >
               <div className="relative" style={{ width: `calc(var(--left) + ${axis.days * ZOOMS[zoom]}px)` }}>
-                <Grid zoom={zoom} />
+                <Grid axis={axis} />
                 <Header axis={axis} />
                 {projects.map((p) => (
                   <ProjectRows
@@ -205,12 +220,15 @@ function Legend({ swatch, children }: { swatch: string; children: React.ReactNod
 }
 
 /** Week lines and shaded weekends, behind every row. */
-function Grid({ zoom }: { zoom: Zoom }) {
-  const px = ZOOMS[zoom]
+function Grid({ axis }: { axis: Axis }) {
+  const px = ZOOMS[axis.zoom]
   const layers = [`repeating-linear-gradient(to right, var(--border) 0 1px, transparent 1px ${7 * px}px)`]
-  if (zoom !== 'quarter') {
-    const weekend = 'color-mix(in oklab, var(--muted) 55%, transparent)'
-    layers.push(`repeating-linear-gradient(to right, transparent 0 ${5 * px}px, ${weekend} ${5 * px}px ${7 * px}px)`)
+  if (axis.zoom !== 'quarter') {
+    const stops = weekDays(axis.first).map((d, i) => {
+      const color = isWeekend(d) ? 'color-mix(in oklab, var(--muted) 55%, transparent)' : 'transparent'
+      return `${color} ${i * px}px ${(i + 1) * px}px`
+    })
+    layers.push(`repeating-linear-gradient(to right, ${stops.join(', ')})`)
   }
   return (
     <div
@@ -253,12 +271,12 @@ function Header({ axis }: { axis: Axis }) {
               return (
                 <div key={i} className="absolute top-[30px] w-10 text-center" style={{ left: i * px }}>
                   <span className="block text-[10px] leading-[10px] text-muted-foreground">
-                    {day.toLocaleDateString(undefined, { weekday: 'narrow' })}
+                    {formatDay(day, { weekday: 'narrow' })}
                   </span>
                   <span
                     className={cn(
                       'mx-auto mt-0.5 flex size-5 items-center justify-center rounded-full tabular-nums',
-                      i % 7 > 4 && 'text-subtle',
+                      isWeekend(day) && 'text-subtle',
                       isToday && 'bg-primary font-semibold text-primary-foreground',
                     )}
                   >
@@ -278,9 +296,10 @@ function Header({ axis }: { axis: Axis }) {
                   )}
                   style={{ left: i * 7 * px }}
                 >
+                  {/* The ISO week most of its days are in, as those start on Monday. */}
                   {zoom === 'quarter'
-                    ? `W${isoWeek(week)}`
-                    : week.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                    ? `W${isoWeek(addDays(week, 3))}`
+                    : formatDay(week, { month: 'short', day: 'numeric' })}
                 </span>
               )
             })}
@@ -349,7 +368,7 @@ function ProjectRows({
   return (
     <>
       <Row
-        className="h-12"
+        className="h-12 compact:h-10"
         cell={
           <>
             <Button
@@ -377,7 +396,7 @@ function ProjectRows({
             href={`/projects/${p.repo}`}
             aria-label={`${name}, ${percent === null ? 'no issues' : `${percent}% of ${issueCount(total)} done`}`}
             className={cn(
-              'absolute top-[7.5px] flex h-8 items-center gap-2 overflow-clip rounded-full pr-3 text-xs hover:brightness-125',
+              'absolute top-[7.5px] flex h-8 items-center compact:top-[2.5px] compact:h-7 gap-2 overflow-clip rounded-full pr-3 text-xs hover:brightness-125',
               projectColor(p.repo).chip,
               'text-foreground',
             )}
@@ -403,7 +422,7 @@ function ProjectRows({
           />
         ))}
       {open && missing > 0 && (
-        <Row className="h-10" cell={null}>
+        <Row className="h-10 compact:h-8" cell={null}>
           <a
             href={`https://github.com/${p.repo}/issues?q=is%3Aissue`}
             target="_blank"
@@ -426,7 +445,7 @@ function Markers({ project: p, axis }: { project: Project; axis: Axis }) {
       const total = m.openIssues + m.closedIssues
       const late = m.state === 'OPEN' && m.openIssues > 0 && m.dueOn !== null && dueDay(m.dueOn) < today
       const when = m.closedAt
-        ? `closed ${new Date(m.closedAt).toLocaleDateString()}`
+        ? `closed ${formatDate(m.closedAt)}`
         : m.dueOn
           ? `${late ? 'was due' : 'due'} ${dueDate(m.dueOn)}`
           : 'no due date'
@@ -442,7 +461,7 @@ function Markers({ project: p, axis }: { project: Project; axis: Axis }) {
       page: 'releases',
       day: dayOf(r.publishedAt),
       url: r.url,
-      label: `${r.tag}: released ${new Date(r.publishedAt).toLocaleDateString()}`,
+      label: `${r.tag}: released ${formatDate(r.publishedAt)}`,
       color: 'bg-emerald-400',
     })),
   ]
@@ -498,14 +517,14 @@ function IssueRow({
   const inside = width >= 96
   const undated = !i.closedAt && !i.dueOn
   const when = i.closedAt
-    ? `closed ${end.toLocaleDateString()}`
+    ? `closed ${formatDate(end)}`
     : i.dueOn
       ? `due ${dueDate(i.dueOn)}`
       : 'no due date'
 
   return (
     <Row
-      className="h-10"
+      className="h-10 compact:h-8"
       cell={
         <>
           <StatusIcon status={i.status} className="ml-7.5" />
@@ -523,8 +542,8 @@ function IssueRow({
       <a
         href={href}
         onClick={onOpen}
-        title={`#${i.number} ${i.title}\nopened ${start.toLocaleDateString()}, ${when}`}
-        className="group absolute top-[7.5px] flex h-6 items-center gap-1.5 text-xs font-medium"
+        title={`#${i.number} ${i.title}\nopened ${formatDate(start)}, ${when}`}
+        className="group absolute top-[7.5px] flex h-6 compact:top-[3.5px] items-center gap-1.5 text-xs font-medium"
         style={{ left }}
       >
         <span

@@ -9,10 +9,13 @@ import IssueDetailPage from './IssueDetail'
 import IssuesPage from './Issues'
 import ProjectPage from './Project'
 import PullDetailPage from './PullDetail'
+import SettingsPage from './Settings'
 import TimelinePage from './Timeline'
+import { useSettings } from './lib/settings'
 
 // ponytail: path matching by hand; switch to a router once there are more pages.
 export default function App() {
+  useSettings()
   const path = window.location.pathname
   if (path === '/inbox') return <InboxPage />
   if (path === '/issues') return <IssuesPage />
@@ -20,6 +23,7 @@ export default function App() {
   if (path === '/calendar') return <CalendarPage />
   if (path === '/timeline') return <TimelinePage />
   if (path === '/ideas') return <IdeasPage />
+  if (path === '/settings') return <SettingsPage />
   const commit = path.match(/^\/projects\/([^/]+\/[^/]+)\/commits\/([0-9a-f]+)$/i)
   if (commit) return <CommitDiffPage repo={commit[1]} sha={commit[2]} />
   const issue = path.match(/^\/projects\/([^/]+\/[^/]+)\/issues\/(\d+)\/?$/)

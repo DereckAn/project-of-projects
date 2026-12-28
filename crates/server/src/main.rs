@@ -61,6 +61,7 @@ async fn main() {
 
     let app = Router::new()
         .route("/api/me", get(me))
+        .route("/api/connection", get(connection))
         .route("/api/refresh", axum::routing::post(refresh))
         .route("/api/overview", get(get_overview))
         .route("/api/repos", get(repos))
@@ -217,6 +218,25 @@ async fn refresh() -> StatusCode {
 
 async fn me() -> Result<Json<gh::Viewer>, ApiError> {
     Ok(Json(gh::viewer().await?))
+}
+
+/// How the server reaches GitHub and Modrinth, and the folders it uses. It only says
+/// whether a token is set, never any part of one.
+async fn connection(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
+    let (missing, error) = match gh::missing_scopes().await {
+        Ok(missing) => (missing, None),
+        Err(e) => (None, Some(e.to_string())),
+    };
+    let is_set = |name| std::env::var_os(name).is_some_and(|v| !v.is_empty());
+    let data = std::path::absolute(&s.store)?;
+    Ok(Json(json!({
+        "missingScopes": missing,
+        "error": error,
+        "tokenFromEnv": is_set("GH_TOKEN") || is_set("GITHUB_TOKEN"),
+        "modrinthToken": modrinth::has_token(),
+        "dataDir": data.parent(),
+        "cloneDir": init::clone_dir().ok(),
+    })))
 }
 
 async fn repos(Query(r): Query<Refresh>) -> Result<Json<Vec<gh::Repo>>, ApiError> {

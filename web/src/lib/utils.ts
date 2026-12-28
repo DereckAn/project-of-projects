@@ -1,3 +1,5 @@
+import { formatDay } from '@/lib/calendar'
+
 export { cn } from "cn"
 
 const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
@@ -15,7 +17,7 @@ export function timeAgo(then: number, now: number): string {
 export function groupByDay<T>(items: T[], dateOf: (item: T) => string): [string, T[]][] {
   const byDay = new Map<string, T[]>()
   for (const item of items) {
-    const day = new Date(dateOf(item)).toLocaleDateString(undefined, { dateStyle: 'full' })
+    const day = formatDay(dateOf(item), { dateStyle: 'full' })
     byDay.set(day, [...(byDay.get(day) ?? []), item])
   }
   return [...byDay]

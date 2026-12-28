@@ -1,16 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  ArrowsClockwiseIcon,
-  CalendarBlankIcon,
-  ChartPieSliceIcon,
-  FolderIcon,
-  KanbanIcon,
-  LightbulbIcon,
-  PlusCircleIcon,
-  ListChecksIcon,
-  RowsIcon,
-  TrayIcon,
-} from '@phosphor-icons/react'
+import { ArrowsClockwiseIcon, GearSixIcon, LightbulbIcon, PlusCircleIcon } from '@phosphor-icons/react'
 import { useEffect, useState } from 'react'
 
 import {
@@ -25,21 +14,11 @@ import {
 } from '@/components/ui/command'
 import { NewIssueDialog } from '@/components/new-issue'
 import { getJson, refreshAll } from '@/api'
+import { PAGES } from '@/lib/pages'
 import { projectColor, repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
 
 type Project = { repo: string }
-
-const PAGES = [
-  { href: '/', label: 'Dashboard', icon: ChartPieSliceIcon },
-  { href: '/inbox', label: 'Inbox', icon: TrayIcon },
-  { href: '/projects', label: 'Projects', icon: FolderIcon },
-  { href: '/issues', label: 'Issues', icon: ListChecksIcon },
-  { href: '/board', label: 'Board', icon: KanbanIcon },
-  { href: '/calendar', label: 'Calendar', icon: CalendarBlankIcon },
-  { href: '/timeline', label: 'Timeline', icon: RowsIcon },
-  { href: '/ideas', label: 'Ideas', icon: LightbulbIcon },
-]
 
 /** ⌘K / Ctrl+K palette: jump to pages and projects, add an issue or idea, refresh. */
 export function CommandPalette({ open, setOpen }: { open: boolean; setOpen: (open: boolean) => void }) {
@@ -86,7 +65,7 @@ export function CommandPalette({ open, setOpen }: { open: boolean; setOpen: (ope
           <CommandEmpty>No results.</CommandEmpty>
           <CommandList>
             <CommandGroup heading="Pages">
-              {PAGES.map(({ href, label, icon: Icon }) => (
+              {[...PAGES, { href: '/settings', label: 'Settings', icon: GearSixIcon }].map(({ href, label, icon: Icon }) => (
                 <CommandItem key={href} value={`go:${href}`}>
                   <Icon /> {label}
                 </CommandItem>

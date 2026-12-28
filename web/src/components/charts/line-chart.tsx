@@ -3,6 +3,7 @@
 import { curveMonotoneX, line } from 'd3-shape'
 import { type PointerEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
+import { formatDay } from '@/lib/calendar'
 import { cn } from '@/lib/utils'
 
 import { type Active, ChartFrame, ChartTooltip } from './chart'
@@ -207,7 +208,7 @@ function Plot({
           point && {
             x: x(point.date) + MARGIN.left,
             y: MARGIN.top,
-            title: point.date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }),
+            title: formatDay(point.date, { weekday: 'short', month: 'short', day: 'numeric' }),
             label,
             value: point.value.toLocaleString(),
             color,
@@ -280,7 +281,7 @@ function DatePill({ shown, active, x }: { shown: Point[]; active: Active; x: num
   const left = useSpring(FOLLOW, (v) => pill.current?.style.setProperty('left', `${v}px`))
   useFollow(left, x, active?.instant ?? false)
   if (!active) return null
-  const months = shown.map((p) => p.date.toLocaleDateString(undefined, { month: 'short' }))
+  const months = shown.map((p) => formatDay(p.date, { month: 'short' }))
   const names = months.filter((m, i) => m !== months[i - 1])
   const month = months.slice(1, active.index + 1).filter((m, i) => m !== months[i]).length
   const roll = (index: number) => ({ transform: `translateY(${-24 * index}px)` })

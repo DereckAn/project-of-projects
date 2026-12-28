@@ -7,7 +7,7 @@ import { PersonAvatar } from '@/components/person-avatar'
 import { Property } from '@/components/property'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
-import { dayKey, dueDate, dueKey } from '@/lib/calendar'
+import { dayKey, dueDate, dueKey, formatDate } from '@/lib/calendar'
 import { prepareReadme } from '@/lib/readme'
 import { cn } from '@/lib/utils'
 
@@ -38,7 +38,6 @@ type Milestone = {
   closedIssues: number
 }
 
-const date = (iso: string) => new Date(iso).toLocaleDateString()
 
 const CARD = 'rounded-xl bg-card p-5 ring-1 ring-border'
 
@@ -175,8 +174,8 @@ function Properties({ o }: { o: Overview }) {
       </Property>
       <Property name="License">{o.license}</Property>
       <Property name="Stars">{String(o.stars)}</Property>
-      <Property name="Created">{date(o.createdAt)}</Property>
-      <Property name="Last push">{o.pushedAt && date(o.pushedAt)}</Property>
+      <Property name="Created">{formatDate(o.createdAt)}</Property>
+      <Property name="Last push">{o.pushedAt && formatDate(o.pushedAt)}</Property>
     </dl>
   )
 }
