@@ -38,8 +38,14 @@ export function useNow(ms: number): number {
   return now
 }
 
+/** A session that ended: loading the page again shows the sign-in. */
+function checkSession(res: Response) {
+  if (res.status === 401) window.location.reload()
+}
+
 export async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url)
+  checkSession(res)
   if (!res.ok) throw new Error(await res.text())
   recordSync(url, res)
   return res.json()
@@ -51,7 +57,17 @@ export async function send(url: string, method: 'POST' | 'PUT' | 'DELETE' | 'PAT
     headers: body ? { 'content-type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   })
+  checkSession(res)
   if (!res.ok) throw new Error(await res.text())
+}
+
+/** `signIn`: this server has a sign-in. Without one (locally), everyone counts as signed in. */
+export function useSession() {
+  return useQuery({
+    queryKey: ['session'],
+    queryFn: () => getJson<{ signIn: boolean; signedIn: boolean }>('/api/session'),
+    retry: false,
+  })
 }
 
 /** The logged-in GitHub user. */

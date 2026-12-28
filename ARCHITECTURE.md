@@ -45,6 +45,7 @@ Non-goals for now: multi-user, a database.
 │                        │     ├─ timeline.rs milestones, releases and issues per selected project
 │                        │     ├─ releases.rs one project: releases with their files, GitHub Packages; create a release
 │                        │     ├─ modrinth.rs publishes a mod version to Modrinth, through `curl`
+│                        │     ├─ oauth.rs  the GitHub side of signing in, through `curl`
 │                        │     └─ notifications.rs GitHub notifications of the selected projects: list, mark read
 └────────────────────────┴───────────────────────────────┘
                             │
@@ -100,6 +101,8 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 
 **Publish to Modrinth.** Offered in the New release form when the repo's `.project-metadata.mdx` has `modrinth: <slug, id or URL>`; game versions and loaders start from the mod's newest version there. The project, loaders, game versions and file type are checked before anything is published. GitHub goes first, then Modrinth: if only Modrinth fails, the response says so and the form can retry it alone. A GitHub draft becomes a Modrinth draft, a pre-release a beta, and tag `v1.2.0` version `1.2.0`. The token goes to `curl` through stdin, so it isn't in the process list.
 
+**Sign in (online only).** With `POP_OWNER`, `POP_GITHUB_CLIENT_ID` and `POP_GITHUB_CLIENT_SECRET` set, every API route except the ones for the session answers 401 until the owner signs in, and the web app shows the sign-in page. `GET /api/auth/sign-in` sends the browser to GitHub with a random `state`, kept in a cookie; `GET /api/auth/callback` checks it, trades the code for a token and asks GitHub whose it is. Any login but `POP_OWNER` is refused and its token revoked. The session is an HTTP-only cookie with the token and its expiry, encrypted with a key made from the app's secret, so the server stores nothing and a new secret ends every session. It lasts 7 days, or as long as the token if that's less (8 hours for apps with expiring tokens). Each request runs `gh` and `git` with that token in `GH_TOKEN`; other programs, such as projects-cli, don't get it. Signing out, in Settings, also revokes the token. Without the three variables (locally) there is no sign-in and `gh` uses its own login; with only some of them the server doesn't start. New routes go in the `owner` router in `crates/server/src/main.rs`, which is the guarded one.
+
 **Writes from other sites.** The server refuses any write whose `Sec-Fetch-Site` header says another website sent it. JSON calls already fail there (CORS), but any page can submit a file form to localhost.
 
 **Project view.** One GraphQL query per project: default-branch history (oid, headline, committedDate, additions, deletions, author), open issues, open PRs (with review state and checks), releases, and the metadata blob. Commit diffs load on demand (`gh api repos/{o}/{r}/commits/{sha}`).
@@ -128,8 +131,8 @@ Private repos can't use raw GitHub URLs from the browser, so the server fetches 
 
 ```
 Cargo.toml              # workspace
-crates/core/src/{lib,gh,meta,store,activity,overview,ideas,issues,pulls,notifications,project,events,board,calendar,timeline,releases,modrinth}.rs   # package `pop-core` ("core" would shadow Rust's built-in crate)
-crates/server/src/main.rs
+crates/core/src/{lib,gh,meta,store,activity,overview,ideas,issues,pulls,notifications,project,events,board,calendar,timeline,releases,modrinth,oauth}.rs   # package `pop-core` ("core" would shadow Rust's built-in crate)
+crates/server/src/{main,auth}.rs
 crates/mcp/src/main.rs
 web/                    # Vite app (bun); `bun run build` → web/dist, served by the server
 skills/project-of-projects/SKILL.md
@@ -155,6 +158,9 @@ pinned = true           # optional, shows first
 |---|---|
 | `GET /api/repos` | All my repos + `initialized` flag, `initPr` (the open pull request that initializes it), cover path, metadata `status`, open/closed issue counts, default-branch CI state, latest release (tag, date, downloads) and package types (null when packages can't be read) |
 | `GET /api/overview` | Open and closed issues, ideas, open PRs and commits in the last 7 days, in total and per selected project; each project's CI state, last commit (merges skipped) and commits in the last 26 weeks; projects with failing default-branch CI; the 15 latest commits, issues and PRs of each project |
+| `GET /api/session` | Whether this server has a sign-in and whether the browser is signed in |
+| `GET /api/auth/sign-in`, `GET /api/auth/callback` | Go to GitHub and come back signed in, or to `/sign-in?error=` |
+| `POST /api/auth/sign-out` | Ends the session and revokes its token |
 | `GET /api/connection` | Scopes the `gh` login lacks, read from GitHub's `X-OAuth-Scopes` header (null when the token doesn't list them, or with an `error`), whether the token comes from the environment, whether a Modrinth token is set, where the selection is kept, and the clone folder |
 | `POST /api/refresh` | Clears the GitHub cache (the Refresh button); responses built from GitHub data carry `x-synced-at` (Unix seconds of the oldest data used) |
 | `GET /api/projects` | Selected projects with summary stats |
@@ -211,6 +217,8 @@ Served over stdio by `crates/mcp`, from the same `projects.toml` and `gh` login 
 | `POP_CLONE_DIR` | `~/.cache/project-of-projects/clones` | Where repos are cloned for a moment to run projects-cli |
 | `POP_DATA_DIR` | current directory | Folder holding `projects.toml` (the repo checkout, mounted at `/data` in the container) |
 | `POP_STORE_REPO` | unset | Private GitHub repo (`owner/name`) that holds `projects.toml` instead of `POP_DATA_DIR`. It can be empty; a public one is refused. Reading it needs a token that can see it, changing the selection one that can write to it |
+| `POP_OWNER` | unset | The only GitHub login that can sign in. Set it with the next two to turn the sign-in on |
+| `POP_GITHUB_CLIENT_ID`, `POP_GITHUB_CLIENT_SECRET` | unset | A GitHub OAuth app (GitHub → Settings → Developer settings → OAuth apps) whose callback URL is `https://<address>/api/auth/callback` |
 | `MODRINTH_TOKEN` | unset | Modrinth token with the `VERSION_CREATE` scope; only for publishing mod versions there |
 | `GH_TOKEN` | unset | Used by `gh` inside the container; set from the host with `gh auth token` |
 
@@ -278,6 +286,7 @@ Suggested order: M0 → M1 → M2 → M3 → M7 → M6 → M5 → M4 → M8 → 
 
 | Date | Decision | Why | Issue |
 |---|---|---|---|
+| 2026-12-27 | The session is an encrypted cookie that holds the owner's GitHub token, with `axum-extra` for the encryption; no session store and no refresh tokens | Online servers come and go, and nothing kept there can leak. When a token expires, signing in again is one click | #138 |
 | 2026-12-27 | Online, the selection is a `projects.toml` in a private GitHub repo (`POP_STORE_REPO`); locally it stays a file | Same format and still no database, git history keeps every change, and the names of private projects stay private | #137 |
 | 2026-12-27 | The online dashboard runs on Vercel's free plan, as a container. Settles the host left open for #136; Google Cloud Run is the fallback if Vercel's container beta doesn't last | The existing image works there without changes to the server, starts in under a second, and the domain and the owner's other sites are already on Vercel. Cloud Run takes uploads up to 32 MB, but needs a second cloud account | #136 |
 | 2026-12-27 | Settings live in the browser's `localStorage`, not on the server | They're about how one browser shows things, there is no database, and visitors of the online dashboard (#135) can have their own | #134 |

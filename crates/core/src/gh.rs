@@ -73,6 +73,28 @@ tokio::task_local! {
     static SYNCED: Cell<Option<SystemTime>>;
 }
 
+tokio::task_local! {
+    /// The GitHub token of whoever made the request being handled.
+    static TOKEN: Option<String>;
+}
+
+/// Runs `f` with `gh` and `git` using this token; with None, they use the `gh` login.
+pub async fn with_token<F: Future>(token: Option<String>, f: F) -> F::Output {
+    TOKEN.scope(token, f).await
+}
+
+/// The token of the request being handled, to pass on to a task that outlives it.
+pub fn current_token() -> Option<String> {
+    TOKEN.try_with(Clone::clone).ok().flatten()
+}
+
+/// Hands the request's token to `gh`, also when `git` calls it. Other programs don't get it.
+pub(crate) fn add_token(command: &mut Command, program: &str) {
+    if let (Some(token), "gh" | "git") = (current_token(), program) {
+        command.env("GH_TOKEN", token);
+    }
+}
+
 /// Runs `f` and also returns when the oldest GitHub data it used was fetched
 /// (None if it used none). The server puts this in a response header.
 pub async fn track_sync<F: Future>(f: F) -> (F::Output, Option<SystemTime>) {
@@ -374,7 +396,9 @@ pub(crate) async fn run_program(
     args: &[&str],
     stdin: &[u8],
 ) -> std::io::Result<std::process::Output> {
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    add_token(&mut command, program);
+    let mut child = command
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -674,6 +698,11 @@ const SCOPES: [(&str, &str, &[&str]); 5] = [
     ("workflow", "initialize repos, when gh uses HTTPS", &[]),
 ];
 
+/// The scopes to ask for when signing in.
+pub fn scopes() -> Vec<&'static str> {
+    SCOPES.iter().map(|(scope, _, _)| *scope).collect()
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MissingScope {
     pub scope: &'static str,
@@ -833,6 +862,24 @@ mod tests {
         assert_eq!(missing(headers), Some(vec!["read:packages", "workflow"]));
         assert_eq!(missing("X-Oauth-Scopes: ").map(|m| m.len()), Some(5));
         assert_eq!(missing("HTTP/2.0 200 OK\nServer: github.com"), None);
+    }
+
+    #[tokio::test]
+    async fn only_gh_and_git_get_the_token() {
+        let has_token = |program| {
+            let mut command = Command::new(program);
+            add_token(&mut command, program);
+            command
+                .as_std()
+                .get_envs()
+                .any(|(name, _)| name == "GH_TOKEN")
+        };
+        with_token(Some("t".into()), async {
+            assert!(has_token("gh") && has_token("git"));
+            assert!(!has_token("bun") && !has_token("curl"));
+        })
+        .await;
+        assert!(!has_token("gh"));
     }
 
     #[tokio::test]

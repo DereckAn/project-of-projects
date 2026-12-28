@@ -1,5 +1,7 @@
 //! Local dashboard server: JSON API under /api, the built web/ app everywhere else.
 
+mod auth;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -34,6 +36,8 @@ use tower_http::services::{ServeDir, ServeFile};
 
 struct AppState {
     store: Store,
+    /// None when running locally, with no sign-in.
+    auth: Option<auth::Auth>,
 }
 
 type Shared = Arc<AppState>;
@@ -46,6 +50,7 @@ async fn main() {
     };
     let state = Arc::new(AppState {
         store: Store::from_env().expect("can't tell where projects.toml is"),
+        auth: auth::Auth::from_env().expect("sign-in is set up wrong"),
     });
 
     // Run from the repo root (as `cargo run -p server` does). Unknown paths get
@@ -55,7 +60,8 @@ async fn main() {
         eprintln!("warning: web/dist not found; run `npm run build` in web/");
     }
 
-    let app = Router::new()
+    // Every route here is for the owner only.
+    let owner = Router::new()
         .route("/api/me", get(me))
         .route("/api/connection", get(connection))
         .route("/api/refresh", axum::routing::post(refresh))
@@ -143,6 +149,16 @@ async fn main() {
             "/api/notifications/{id}/read",
             axum::routing::post(read_notification),
         )
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            auth::owner_only,
+        ));
+    let app = Router::new()
+        .route("/api/session", get(auth::session))
+        .route("/api/auth/sign-in", get(auth::sign_in))
+        .route("/api/auth/callback", get(auth::callback))
+        .route("/api/auth/sign-out", axum::routing::post(auth::sign_out))
+        .merge(owner)
         .layer(axum::middleware::from_fn(synced_header))
         .layer(axum::middleware::from_fn(same_origin_writes))
         .with_state(state)
@@ -227,6 +243,7 @@ async fn connection(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
     Ok(Json(json!({
         "missingScopes": missing,
         "error": error,
+        "signIn": s.auth.is_some(),
         "tokenFromEnv": is_set("GH_TOKEN") || is_set("GITHUB_TOKEN"),
         "modrinthToken": modrinth::has_token(),
         "store": s.store.to_string(),
@@ -545,7 +562,7 @@ async fn create_release(
         }
     };
     // Its own task, so closing the page doesn't stop the uploads halfway.
-    let published = tokio::spawn(async move {
+    let publish = async move {
         let _dir = dir;
         let url = if modrinth_only {
             None
@@ -567,9 +584,10 @@ async fn create_release(
         Ok::<_, GhError>(json!({
             "url": url, "modrinthUrl": modrinth_url, "modrinthError": modrinth_error
         }))
-    })
-    .await
-    .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    };
+    let published = tokio::spawn(gh::with_token(gh::current_token(), publish))
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
     Ok((StatusCode::CREATED, Json(published)))
 }
 
