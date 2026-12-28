@@ -51,6 +51,12 @@ export async function getJson<T>(url: string): Promise<T> {
   return res.json()
 }
 
+/** Why files weren't accepted. The host of the online dashboard refuses big ones before our server sees them. */
+export async function uploadError(res: Response): Promise<string> {
+  if (res.status !== 413) return res.text()
+  return 'The files are too big to send online, where the limit is about 4 MB together. Use smaller ones, or the dashboard on your computer.'
+}
+
 export async function send(url: string, method: 'POST' | 'PUT' | 'DELETE' | 'PATCH', body?: unknown) {
   const res = await fetch(url, {
     method,

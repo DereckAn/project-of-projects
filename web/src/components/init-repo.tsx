@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { FolderPlusIcon, GitPullRequestIcon, XIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 
+import { uploadError } from '@/api'
 import { Notice } from '@/components/app-shell'
 import { DropZone } from '@/components/drop-zone'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -57,6 +58,7 @@ function InitDialog({ repo, open, setOpen }: { repo: string; open: boolean; setO
   const [cover, setCover] = useState<File[]>([])
   const [gallery, setGallery] = useState<File[]>([])
   const [saving, setSaving] = useState(false)
+  const [step, setStep] = useState<Step | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -92,8 +94,8 @@ function InitDialog({ repo, open, setOpen }: { repo: string; open: boolean; setO
     setError(null)
     try {
       const res = await fetch(`/api/projects/${repo}/init`, { method: 'POST', body })
-      if (!res.ok) throw new Error(await res.text())
-      const { url } = await res.json()
+      if (!res.ok) throw new Error(await uploadError(res))
+      const url = await readSteps(res, setStep)
       // Straight into the list: GitHub can take a moment to report a new pull request.
       queryClient.setQueryData<{ nameWithOwner: string }[]>(['repos'], (repos) =>
         repos?.map((r) => (r.nameWithOwner === repo ? { ...r, initPr: url } : r)),
@@ -101,6 +103,7 @@ function InitDialog({ repo, open, setOpen }: { repo: string; open: boolean; setO
     } catch (err) {
       setError((err as Error).message)
       setSaving(false)
+      setStep(null)
     }
   }
 
@@ -167,13 +170,53 @@ function InitDialog({ repo, open, setOpen }: { repo: string; open: boolean; setO
               <Notice tone="error">{error}</Notice>
             </div>
           )}
+          {saving && (
+            <div role="status" className="flex flex-col gap-1.5 text-xs text-muted-foreground">
+              <p className="flex justify-between gap-3">
+                <span>{step?.text ?? 'Sending'}…</span>
+                {step && (
+                  <span className="tabular-nums">
+                    {step.step} of {step.of}
+                  </span>
+                )}
+              </p>
+              <div className="h-1.5 overflow-hidden rounded-full bg-input">
+                <div
+                  className="h-full rounded-full bg-brand transition-[width]"
+                  style={{ width: `${step ? (step.step / (step.of + 1)) * 100 : 4}%` }}
+                />
+              </div>
+              {step && <p>It goes on if you leave this page.</p>}
+            </div>
+          )}
           <Button type="submit" disabled={saving} className="self-end">
-            {saving ? 'Opening pull request…' : 'Open pull request'}
+            {saving ? 'Working…' : 'Open pull request'}
           </Button>
         </form>
       </DialogContent>
     </Dialog>
   )
+}
+
+type Step = { step: number; of: number; text: string }
+
+/** Follows `init_repo` in crates/server: a line of JSON per step, then the pull request's URL or an error. */
+async function readSteps(res: Response, onStep: (step: Step) => void): Promise<string> {
+  const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader()
+  let rest = ''
+  for (;;) {
+    const { done, value } = await reader.read().catch(() => ({ done: true, value: undefined }))
+    if (done) break
+    const lines = (rest + value).split('\n')
+    rest = lines.pop()!
+    for (const line of lines) {
+      const message: Step | { url: string } | { error: string } = JSON.parse(line)
+      if ('url' in message) return message.url
+      if ('error' in message) throw new Error(message.error)
+      onStep(message)
+    }
+  }
+  throw new Error('The connection was lost. Refresh in a minute: the pull request may still open.')
 }
 
 // Match MAX_IMAGES in crates/server and activity::image_mime in crates/core.

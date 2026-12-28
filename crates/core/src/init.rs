@@ -29,10 +29,24 @@ After merging, the repo can be selected in project-of-projects.
 Set them with `bunx da-proj --secrets`, or delete the workflow if you don't use it.
 ";
 
+/// What happens on the way to the pull request, in order.
+pub const STEPS: [&str; 4] = [
+    "Cloning the repo",
+    "Adding the metadata",
+    "Pushing the branch",
+    "Opening the pull request",
+];
+
 /// Opens a pull request that adds the metadata files to `repo` (`owner/name`) and returns
 /// its URL. `images` are files to add to `proj-images/`. If a pull request is already open,
-/// returns that one. Errors are messages for the user.
-pub async fn open_pr(repo: &str, answers: &Metadata, images: &[PathBuf]) -> Result<String, String> {
+/// returns that one. Errors are messages for the user. `on_step` gets the place in [`STEPS`]
+/// of each one as it starts.
+pub async fn open_pr(
+    repo: &str,
+    answers: &Metadata,
+    images: &[PathBuf],
+    on_step: impl Fn(usize),
+) -> Result<String, String> {
     let repo = gh::parse_repo(repo)?;
     let here = Path::new(".");
     let open = "[.[] | select(.isCrossRepository | not) | .url][0] // empty";
@@ -53,6 +67,7 @@ pub async fn open_pr(repo: &str, answers: &Metadata, images: &[PathBuf]) -> Resu
     std::fs::write(&answers_file, json).map_err(io)?;
     let dir = temp.path().join("repo");
 
+    on_step(0);
     #[rustfmt::skip]
     run("gh", [
         OsStr::new("repo"), "clone".as_ref(), repo.as_ref(), dir.as_ref(),
@@ -66,6 +81,7 @@ pub async fn open_pr(repo: &str, answers: &Metadata, images: &[PathBuf]) -> Resu
         return Err(format!("{repo} is empty. Push a first commit to it"));
     }
 
+    on_step(1);
     // `bun x` is bunx; the container has only `bun`.
     let cli = ["x", CLI, "--init", "--yes", "--from"].map(OsStr::new);
     run("bun", cli.into_iter().chain([answers_file.as_ref()]), &dir).await?;
@@ -95,12 +111,14 @@ pub async fn open_pr(repo: &str, answers: &Metadata, images: &[PathBuf]) -> Resu
         "-c", &name, "-c", &email, "-c", "commit.gpgsign=false",
         "commit", "--quiet", "-m", "chore: add project metadata",
     ], &dir).await?;
+    on_step(2);
     // Forced, because a failed attempt or a closed pull request can leave the branch behind.
     #[rustfmt::skip]
     run("git", [
         "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
         "push", "--quiet", "--force", "origin", &format!("HEAD:refs/heads/{BRANCH}"),
     ], &dir).await?;
+    on_step(3);
     #[rustfmt::skip]
     let url = run("gh", [
         "pr", "create", "--repo", repo, "--head", BRANCH,
