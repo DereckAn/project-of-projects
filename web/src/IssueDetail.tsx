@@ -30,7 +30,7 @@ import { issueHref, listPosition, rememberList } from '@/lib/issue'
 import { repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
 
-import { getJson, send, useMe } from './api'
+import { getJson, send, useMe, useOwner } from './api'
 
 type SubIssue = IssueLink & { status: Status; assignees: Issue['assignees'] }
 
@@ -79,6 +79,7 @@ export default function IssueDetailPage({ repo, number }: { repo: string; number
 }
 
 function Detail({ repo, i }: { repo: string; i: IssueDetail }) {
+  const owner = useOwner()
   return (
     // On phones the properties go between the title and the rest.
     <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[auto_1fr]">
@@ -121,9 +122,9 @@ function Detail({ repo, i }: { repo: string; i: IssueDetail }) {
         <IssueProperties repo={repo} issue={i} />
       </div>
       <div className="flex min-w-0 flex-col gap-4">
-        <SubIssues repo={repo} number={i.number} list={i.subIssues} />
+        {(owner || i.subIssues.length > 0) && <SubIssues repo={repo} number={i.number} list={i.subIssues} />}
         <Activity items={i.timeline}>
-          <CommentForm repo={repo} number={i.number} />
+          {owner && <CommentForm repo={repo} number={i.number} />}
         </Activity>
         <Footer repo={repo} i={i} />
       </div>
@@ -162,6 +163,7 @@ function Neighbor({ href, label, icon: Icon }: { href: string | undefined; label
 
 function SubIssues({ repo, number, list }: { repo: string; number: number; list: SubIssue[] }) {
   const [adding, setAdding] = useState(false)
+  const owner = useOwner()
   const done = list.filter((s) => s.state === 'CLOSED').length
   return (
     <section aria-label="Sub-issues" className="rounded-2xl border bg-card p-5">
@@ -186,9 +188,11 @@ function SubIssues({ repo, number, list }: { repo: string; number: number; list:
               <div className="h-full rounded-full bg-brand" style={{ width: `${(done / list.length) * 100}%` }} />
             </div>
           )}
-          <Button variant="ghost" aria-label="Add a sub-issue" aria-expanded={adding} onClick={() => setAdding(!adding)}>
-            <PlusIcon /> Add
-          </Button>
+          {owner && (
+            <Button variant="ghost" aria-label="Add a sub-issue" aria-expanded={adding} onClick={() => setAdding(!adding)}>
+              <PlusIcon /> Add
+            </Button>
+          )}
         </div>
       </header>
       <ul className="-mx-2 mt-3 empty:hidden">
@@ -337,22 +341,25 @@ function CommentForm({ repo, number }: { repo: string; number: number }) {
 function Footer({ repo, i }: { repo: string; i: IssueDetail }) {
   const { saving, error, save } = useSave(repo, i.number)
   const open = i.state === 'OPEN'
+  const owner = useOwner()
   return (
     <>
       <div className="flex items-center justify-between gap-2">
         <a href="/issues" className={buttonVariants({ variant: 'ghost' })}>
           ← All issues
         </a>
-        <Button
-          variant="secondary"
-          disabled={saving}
-          onClick={() =>
-            save(() => send(`/api/projects/${repo}/issues/${i.number}`, 'PATCH', { state: open ? 'closed' : 'open' }))
-          }
-        >
-          {open ? <CheckIcon /> : <ArrowCounterClockwiseIcon />}
-          {open ? 'Close issue' : 'Reopen issue'}
-        </Button>
+        {owner && (
+          <Button
+            variant="secondary"
+            disabled={saving}
+            onClick={() =>
+              save(() => send(`/api/projects/${repo}/issues/${i.number}`, 'PATCH', { state: open ? 'closed' : 'open' }))
+            }
+          >
+            {open ? <CheckIcon /> : <ArrowCounterClockwiseIcon />}
+            {open ? 'Close issue' : 'Reopen issue'}
+          </Button>
+        )}
       </div>
       <SaveError error={error} />
     </>

@@ -1,18 +1,25 @@
-//! Sign in with GitHub, for a server that anyone can reach. Only the owner gets in, and the
-//! session is a cookie with their GitHub token, encrypted: the server keeps nothing.
+//! Who may do what on a server that anyone can reach. The owner signs in with GitHub, and
+//! the session is a cookie with their GitHub token, encrypted: the server keeps nothing.
+//! Visitors, if they're let in, only read, with a token that sees nothing private.
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::Json;
-use axum::extract::{Query, Request, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::RequestExt;
+use axum::body::to_bytes;
+use axum::extract::{MatchedPath, Query, RawPathParams, Request, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Redirect, Response};
 use axum_extra::extract::cookie::{Cookie, Key, PrivateCookieJar, SameSite};
 use pop_core::gh;
 use pop_core::oauth::{self, App};
+use pop_core::store::Store;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::json;
+use tokio::sync::OnceCell;
 
 use crate::{ApiError, Shared};
 
@@ -30,24 +37,106 @@ pub struct Auth {
     /// The only GitHub login that gets in.
     owner: String,
     key: Key,
+    /// None: nobody gets in without signing in.
+    pub visitors: Option<Visitors>,
+}
+
+/// What's needed to let people look around without signing in.
+pub struct Visitors {
+    /// A token that only sees public repos.
+    token: String,
+    /// Reads the selection when it's in a private repo. Used for nothing else.
+    pub store_token: Option<String>,
+    /// Set once `token` turned out to be as weak as it has to be.
+    checked: OnceCell<()>,
+    limiter: Mutex<Limiter>,
+}
+
+/// The only scope a visitors' token may have. The status of issues comes from Project
+/// boards, which nothing weaker can read.
+const VISITOR_SCOPE: &str = "read:project";
+
+impl Visitors {
+    fn new(token: String, store_token: String, store: &Store) -> Result<Self, String> {
+        let store_token = Some(store_token).filter(|t| !t.is_empty());
+        if matches!(store, Store::Repo(_)) && store_token.is_none() {
+            return Err("visitors need POP_STORE_TOKEN to read POP_STORE_REPO".into());
+        }
+        Ok(Self {
+            token,
+            store_token,
+            checked: OnceCell::new(),
+            limiter: Mutex::default(),
+        })
+    }
+
+    /// Refuses a token that could see something private, as it would be the wrong one.
+    async fn check(&self) -> Result<(), String> {
+        let check = async {
+            let scopes = gh::with_token(Some(self.token.clone()), gh::granted_scopes());
+            match scopes.await.map_err(|e| e.to_string())? {
+                Some(scopes) if scopes.iter().all(|s| s == VISITOR_SCOPE) => Ok(()),
+                Some(scopes) => Err(format!(
+                    "POP_PUBLIC_TOKEN may only have the {VISITOR_SCOPE} scope, not {}",
+                    scopes.join(", ")
+                )),
+                None => Err("POP_PUBLIC_TOKEN has to be a classic token".into()),
+            }
+        };
+        self.checked.get_or_try_init(|| check).await.map(drop)
+    }
+}
+
+/// Requests a visitor can make at once, enough for a page with many images.
+const BURST: f64 = 200.0;
+/// How fast they come back after that: 1200 an hour. GitHub allows 5000.
+const PER_SECOND: f64 = 1.0 / 3.0;
+
+/// How many requests each visitor has left, and when that was counted.
+// ponytail: per server instance; the host's own firewall if someone really attacks it.
+#[derive(Default)]
+struct Limiter(HashMap<String, (f64, Instant)>);
+
+impl Limiter {
+    /// Whether `who` may make one more request.
+    fn allow(&mut self, who: &str, now: Instant) -> bool {
+        let refilled = |(left, at): (f64, Instant)| {
+            let since = now.saturating_duration_since(at).as_secs_f64();
+            (left + since * PER_SECOND).min(BURST)
+        };
+        // Whoever has everything back is as good as new.
+        if self.0.len() > 10_000 {
+            self.0.retain(|_, entry| refilled(*entry) < BURST);
+        }
+        let left = self.0.get(who).map_or(BURST, |entry| refilled(*entry));
+        let allowed = left >= 1.0;
+        let left = if allowed { left - 1.0 } else { left };
+        self.0.insert(who.to_string(), (left, now));
+        allowed
+    }
 }
 
 impl Auth {
     /// None when none of its variables are set: running locally, with no sign-in. Having
     /// only some is an error, so a typo can't leave the server open.
-    pub fn from_env() -> Result<Option<Self>, String> {
+    pub fn from_env(store: &Store) -> Result<Option<Self>, String> {
         let names = [
             "POP_OWNER",
             "POP_GITHUB_CLIENT_ID",
             "POP_GITHUB_CLIENT_SECRET",
         ];
         let [owner, id, secret] = names.map(|n| std::env::var(n).unwrap_or_default());
-        if [&owner, &id, &secret].iter().all(|v| v.is_empty()) {
+        let public = std::env::var("POP_PUBLIC_TOKEN").unwrap_or_default();
+        if [&owner, &id, &secret, &public].iter().all(|v| v.is_empty()) {
             return Ok(None);
         }
-        Self::new(owner, id, secret)
-            .map(Some)
-            .map_err(|e| format!("{e}. Signing in needs {}", names.join(", ")))
+        let mut auth = Self::new(owner, id, secret)
+            .map_err(|e| format!("{e}. Signing in needs {}", names.join(", ")))?;
+        if !public.is_empty() {
+            let store_token = std::env::var("POP_STORE_TOKEN").unwrap_or_default();
+            auth.visitors = Some(Visitors::new(public, store_token, store)?);
+        }
+        Ok(Some(auth))
     }
 
     fn new(owner: String, id: String, secret: String) -> Result<Self, String> {
@@ -61,7 +150,18 @@ impl Auth {
             key: Key::derive_from(secret.as_bytes()),
             app: App::new(id, secret)?,
             owner,
+            visitors: None,
         })
+    }
+
+    /// Set while handling a visitor's request, which runs with their token.
+    pub fn visiting(&self) -> Option<&Visitors> {
+        let visitors = self.visitors.as_ref()?;
+        (gh::current_token().as_ref() == Some(&visitors.token)).then_some(visitors)
+    }
+
+    pub fn owner(&self) -> &str {
+        &self.owner
     }
 
     fn jar(&self, headers: &HeaderMap) -> PrivateCookieJar {
@@ -100,15 +200,113 @@ pub async fn owner_only(State(s): State<Shared>, req: Request, next: Next) -> Re
         return next.run(req).await;
     };
     match auth.token(req.headers()) {
-        Some(token) => gh::with_token(Some(token), next.run(req)).await,
+        Some(token) => not_stored(gh::with_token(Some(token), next.run(req)).await),
         None => ApiError(StatusCode::UNAUTHORIZED, "sign in first".into()).into_response(),
     }
 }
 
-/// Whether this server has a sign-in, and whether the visitor is signed in.
-pub async fn session(State(s): State<Shared>, headers: HeaderMap) -> Json<Value> {
-    let signed_in = s.auth.as_ref().map(|a| a.token(&headers).is_some());
-    Json(json!({ "signIn": signed_in.is_some(), "signedIn": signed_in.unwrap_or(true) }))
+/// Like [`owner_only`], but also lets visitors in, to read: with their own token, not too
+/// fast, and only what's about a project that is selected and public.
+pub async fn visitors_too(State(s): State<Shared>, req: Request, next: Next) -> Response {
+    let visitors = match &s.auth {
+        Some(auth) if auth.token(req.headers()).is_none() && req.method().is_safe() => {
+            auth.visitors.as_ref()
+        }
+        _ => None,
+    };
+    let Some(visitors) = visitors else {
+        return owner_only(State(s), req, next).await;
+    };
+    if !visitors
+        .limiter
+        .lock()
+        .unwrap()
+        .allow(address(req.headers()), Instant::now())
+    {
+        let slow = ApiError(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too many requests; wait a minute".into(),
+        );
+        return ([(header::RETRY_AFTER, "60")], slow).into_response();
+    }
+    if let Err(e) = visitors.check().await {
+        eprintln!("visitors: {e}");
+        return broken();
+    }
+    let response = gh::with_token(Some(visitors.token.clone()), async {
+        match names_visible_project(&s, req).await {
+            Ok(req) => next.run(req).await,
+            Err(e) => e.into_response(),
+        }
+    })
+    .await;
+    if !response.status().is_server_error() {
+        return not_stored(response);
+    }
+    // The message can name private things, such as the repo with the selection.
+    let body = to_bytes(response.into_body(), 10_000).await;
+    eprintln!(
+        "visitors: {}",
+        String::from_utf8_lossy(&body.unwrap_or_default())
+    );
+    broken()
+}
+
+fn broken() -> Response {
+    let message = "the dashboard can't be read right now";
+    ApiError(StatusCode::BAD_GATEWAY, message.into()).into_response()
+}
+
+/// Gives the request back if its path names no repo, or one that visitors can see.
+async fn names_visible_project(s: &Shared, mut req: Request) -> Result<Request, ApiError> {
+    let pattern = req.extensions().get::<MatchedPath>();
+    if pattern.is_some_and(|p| !p.as_str().contains("{repo}")) {
+        return Ok(req);
+    }
+    let missing = || ApiError(StatusCode::NOT_FOUND, "no such project here".into());
+    let params = req.extract_parts::<RawPathParams>().await;
+    let params = params.map_err(|_| missing())?;
+    let get = |name| params.iter().find(|(n, _)| *n == name).map(|(_, v)| v);
+    let (Some(owner), Some(repo)) = (get("owner"), get("repo")) else {
+        return Err(missing());
+    };
+    let repo = format!("{owner}/{repo}");
+    let visible = crate::selected(s).await?;
+    if visible.iter().any(|p| p.repo.eq_ignore_ascii_case(&repo)) {
+        Ok(req)
+    } else {
+        Err(missing())
+    }
+}
+
+/// Who a request comes from. Vercel sets this header itself, so visitors can't make it up;
+/// without it they all share one limit.
+fn address(headers: &HeaderMap) -> &str {
+    headers
+        .get("x-real-ip")
+        .and_then(|h| h.to_str().ok())
+        .unwrap_or_default()
+}
+
+/// Keeps caches between the server and the browser from holding on to an answer, which
+/// depends on who asked.
+fn not_stored(mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    if !headers.contains_key(header::CACHE_CONTROL) {
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    response
+}
+
+/// Whether this server has a sign-in, whether the browser is signed in, and whether it can
+/// look around without.
+pub async fn session(State(s): State<Shared>, headers: HeaderMap) -> Response {
+    let (sign_in, signed_in, visitors) = match &s.auth {
+        None => (false, true, false),
+        Some(a) => (true, a.token(&headers).is_some(), a.visitors.is_some()),
+    };
+    let session = json!({ "signIn": sign_in, "signedIn": signed_in, "visitors": visitors });
+    not_stored(Json(session).into_response())
 }
 
 /// This server's callback address as the browser sees it. GitHub only accepts the ones
@@ -215,6 +413,9 @@ async fn revoke(auth: &Auth, token: &str) {
 
 #[cfg(test)]
 mod tests {
+    use axum::body::Body;
+    use tower::ServiceExt;
+
     use super::*;
 
     fn auth(secret: &str) -> Auth {
@@ -259,5 +460,73 @@ mod tests {
         assert!(Auth::new(String::new(), "id".into(), secret.clone()).is_err());
         assert!(Auth::new("me".into(), String::new(), secret).is_err());
         assert!(Auth::new("me".into(), "id".into(), "short".into()).is_err());
+    }
+
+    #[test]
+    fn visitors_are_slowed_down() {
+        let mut limiter = Limiter::default();
+        let t0 = Instant::now();
+        assert!((0..200).all(|_| limiter.allow("a", t0)));
+        assert!(!limiter.allow("a", t0));
+        assert!(limiter.allow("b", t0));
+        // One more after three seconds, and never more than the burst.
+        let later = t0 + Duration::from_secs(4);
+        assert!(limiter.allow("a", later) && !limiter.allow("a", later));
+        let tomorrow = t0 + Duration::from_secs(86_400);
+        assert!((0..200).all(|_| limiter.allow("a", tomorrow)));
+        assert!(!limiter.allow("a", tomorrow));
+    }
+
+    #[test]
+    fn visitors_need_a_token_for_a_private_selection() {
+        let repo = Store::Repo("me/data".into());
+        assert!(Visitors::new("t".into(), String::new(), &repo).is_err());
+        assert!(Visitors::new("t".into(), "s".into(), &repo).is_ok());
+        let file = Store::File("projects.toml".into());
+        assert!(Visitors::new("t".into(), String::new(), &file).is_ok());
+    }
+
+    /// Every method on every route, without a sign-in. The routes are read from the source, so
+    /// a new one is tested too.
+    #[tokio::test]
+    async fn nothing_but_reading_without_a_sign_in() {
+        let mut auth = auth(&"a".repeat(40));
+        // Never reached: an answer that needs GitHub would fail the test.
+        let store = Store::File("/no/such/folder/projects.toml".into());
+        auth.visitors = Some(Visitors::new("t".into(), String::new(), &store).unwrap());
+        let app = crate::api(Shared::new(crate::AppState {
+            store,
+            auth: Some(auth),
+        }));
+
+        let source = include_str!("main.rs");
+        let between = |from, to| {
+            let start = source.find(from).unwrap();
+            &source[start..start + source[start..].find(to).unwrap()]
+        };
+        let routes = |part: &'static str| part.split('"').filter(|s| s.starts_with("/api/"));
+        let visitor = between("let visitor = Router", "let owner = Router");
+        let owner = between("let owner = Router", "let open = Router");
+        // Changing what visitors can read means changing this number, on purpose.
+        assert_eq!(routes(visitor).count(), 16);
+        assert!(routes(owner).count() > 15);
+
+        for route in routes(visitor).chain(routes(owner)) {
+            let path = route.replace("{*path}", "1").replace(['{', '}'], "");
+            let path = path.replace("number", "1").replace("id", "1");
+            for method in ["GET", "POST", "PUT", "PATCH", "DELETE"] {
+                if method == "GET" && routes(visitor).any(|r| r == route) {
+                    continue;
+                }
+                let request = Request::builder().method(method).uri(&path);
+                let request = request.body(Body::empty()).unwrap();
+                let status = app.clone().oneshot(request).await.unwrap().status();
+                // 405 when the route has no such method at all.
+                assert!(
+                    matches!(status.as_u16(), 401 | 405),
+                    "{method} {path}: {status}"
+                );
+            }
+        }
     }
 }

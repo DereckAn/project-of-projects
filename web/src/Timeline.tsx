@@ -148,7 +148,7 @@ export default function TimelinePage() {
         description={
           range
             ? `${projects.length} ${projects.length === 1 ? 'project' : 'projects'} · ${monthLabel(range[0])} – ${monthLabel(range[1])}`
-            : 'Your selected projects over time'
+            : 'The selected projects over time'
         }
         action={
           <div className="flex flex-wrap items-center gap-2">

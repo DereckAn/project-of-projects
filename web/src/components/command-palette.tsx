@@ -13,7 +13,7 @@ import {
   CommandSeparator,
 } from '@/components/ui/command'
 import { NewIssueDialog } from '@/components/new-issue'
-import { getJson, refreshAll } from '@/api'
+import { getJson, refreshAll, useOwner } from '@/api'
 import { PAGES } from '@/lib/pages'
 import { projectColor, repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
@@ -56,6 +56,10 @@ export function CommandPalette({ open, setOpen }: { open: boolean; setOpen: (ope
   }
 
   const selected = projects.data ?? []
+  const owner = useOwner()
+  const pages = owner
+    ? [...PAGES, { href: '/settings', label: 'Settings', icon: GearSixIcon }]
+    : PAGES.filter((p) => p.href !== '/inbox')
 
   return (
     <>
@@ -65,7 +69,7 @@ export function CommandPalette({ open, setOpen }: { open: boolean; setOpen: (ope
           <CommandEmpty>No results.</CommandEmpty>
           <CommandList>
             <CommandGroup heading="Pages">
-              {[...PAGES, { href: '/settings', label: 'Settings', icon: GearSixIcon }].map(({ href, label, icon: Icon }) => (
+              {pages.map(({ href, label, icon: Icon }) => (
                 <CommandItem key={href} value={`go:${href}`}>
                   <Icon /> {label}
                 </CommandItem>
@@ -84,22 +88,26 @@ export function CommandPalette({ open, setOpen }: { open: boolean; setOpen: (ope
                 </CommandGroup>
               </>
             )}
-            <CommandSeparator />
-            <CommandGroup heading="Actions">
-              <CommandItem value="refresh:">
-                <ArrowsClockwiseIcon /> Refresh from GitHub
-              </CommandItem>
-              {selected.map(({ repo }) => (
-                <CommandItem key={repo} value={`issue:${repo}`}>
-                  <PlusCircleIcon /> New issue in {repoName(repo)}
-                </CommandItem>
-              ))}
-              {selected.map(({ repo }) => (
-                <CommandItem key={repo} value={`idea:${repo}`}>
-                  <LightbulbIcon /> New idea in {repoName(repo)}
-                </CommandItem>
-              ))}
-            </CommandGroup>
+            {owner && (
+              <>
+                <CommandSeparator />
+                <CommandGroup heading="Actions">
+                  <CommandItem value="refresh:">
+                    <ArrowsClockwiseIcon /> Refresh from GitHub
+                  </CommandItem>
+                  {selected.map(({ repo }) => (
+                    <CommandItem key={repo} value={`issue:${repo}`}>
+                      <PlusCircleIcon /> New issue in {repoName(repo)}
+                    </CommandItem>
+                  ))}
+                  {selected.map(({ repo }) => (
+                    <CommandItem key={repo} value={`idea:${repo}`}>
+                      <LightbulbIcon /> New idea in {repoName(repo)}
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              </>
+            )}
           </CommandList>
         </Command>
       </CommandDialog>

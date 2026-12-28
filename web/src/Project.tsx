@@ -20,7 +20,7 @@ import { formatDate } from '@/lib/calendar'
 import { pullHref } from '@/lib/issue'
 import { repoName } from '@/lib/project'
 
-import { getJson } from './api'
+import { getJson, useOwner } from './api'
 import { IdeaForm } from './Ideas'
 import { ProjectActivity } from './ProjectActivity'
 import { ProjectOverview } from './ProjectOverview'
@@ -85,6 +85,7 @@ type PullRequest = {
 
 export default function ProjectPage({ repo }: { repo: string }) {
   const [creating, setCreating] = useState(false)
+  const owner = useOwner()
   const activity = useQuery({
     queryKey: ['activity', repo],
     queryFn: () => getJson<Activity>(`/api/projects/${repo}`),
@@ -102,9 +103,11 @@ export default function ProjectPage({ repo }: { repo: string }) {
       }
       actions={
         <>
-          <Button size="sm" onClick={() => setCreating(true)}>
-            <PlusIcon /> New issue
-          </Button>
+          {owner && (
+            <Button size="sm" onClick={() => setCreating(true)}>
+              <PlusIcon /> New issue
+            </Button>
+          )}
           <RefreshButton />
         </>
       }
@@ -120,7 +123,7 @@ export default function ProjectPage({ repo }: { repo: string }) {
         <Notice tone="error">{activity.error.message}</Notice>
       )}
       {activity.data && <Body a={activity.data} />}
-      <NewIssueDialog repo={repo} open={creating} setOpen={setCreating} />
+      {owner && <NewIssueDialog repo={repo} open={creating} setOpen={setCreating} />}
     </AppShell>
   )
 }
@@ -242,11 +245,13 @@ function Commits({ a }: { a: Activity }) {
 function Ideas({ a }: { a: Activity }) {
   return (
     <div className="flex flex-col gap-4">
-      <Card>
-        <CardContent>
-          <IdeaForm repo={a.nameWithOwner} />
-        </CardContent>
-      </Card>
+      {useOwner() && (
+        <Card>
+          <CardContent>
+            <IdeaForm repo={a.nameWithOwner} />
+          </CardContent>
+        </Card>
+      )}
       {a.ideas.length === 0 ? (
         <Empty>No ideas yet.</Empty>
       ) : (

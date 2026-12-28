@@ -111,11 +111,15 @@ fn note_sync(fetched: SystemTime) {
     let _ = SYNCED.try_with(|c| c.set(Some(c.get().map_or(fetched, |old| old.min(fetched)))));
 }
 
-/// GraphQL `data` keyed by query + variables, each entry valid for `ttl`.
+/// Whose data it is (the token it was read with) and what was asked. Different tokens see
+/// different things, so one never gets what was read with another.
+type Key = (Option<String>, String);
+
+/// GraphQL `data` keyed by token and query + variables, each entry valid for `ttl`.
 struct Cache {
     ttl: Duration,
     /// key → (stored at, fetched at wall-clock time, data)
-    entries: HashMap<String, (Instant, SystemTime, Value)>,
+    entries: HashMap<Key, (Instant, SystemTime, Value)>,
 }
 
 impl Cache {
@@ -126,12 +130,12 @@ impl Cache {
         }
     }
 
-    fn get(&self, key: &str, now: Instant) -> Option<(Value, SystemTime)> {
+    fn get(&self, key: &Key, now: Instant) -> Option<(Value, SystemTime)> {
         let (stored, fetched, data) = self.entries.get(key)?;
         (now.duration_since(*stored) < self.ttl).then(|| (data.clone(), *fetched))
     }
 
-    fn put(&mut self, key: String, data: Value, now: Instant) {
+    fn put(&mut self, key: Key, data: Value, now: Instant) {
         // Drop expired entries so the map only holds what's still usable.
         let ttl = self.ttl;
         self.entries
@@ -139,8 +143,8 @@ impl Cache {
         self.entries.insert(key, (now, SystemTime::now(), data));
     }
 
-    fn clear(&mut self) {
-        self.entries.clear();
+    fn clear(&mut self, token: &Option<String>) {
+        self.entries.retain(|(whose, _), _| whose != token);
     }
 }
 
@@ -157,6 +161,7 @@ pub(crate) async fn cached(
     key: String,
     fetch: impl Future<Output = Result<Value, GhError>>,
 ) -> Result<Value, GhError> {
+    let key = (current_token(), key);
     // Its own statement, so the lock is released before `fetch` runs.
     let hit = CACHE.lock().unwrap().get(&key, Instant::now());
     if let Some((data, fetched)) = hit {
@@ -223,9 +228,10 @@ fn per_repo_query(
     Ok((query, vars))
 }
 
-/// Drops every cached response, so the next calls go to GitHub (the Refresh button).
+/// Drops every response cached for the current token, so its next calls go to GitHub (the
+/// Refresh button).
 pub fn clear_cache() {
-    CACHE.lock().unwrap().clear();
+    CACHE.lock().unwrap().clear(&current_token());
 }
 
 /// Runs `gh api graphql` with `query` and `vars`, returning the `data` field as `T`.
@@ -712,6 +718,13 @@ pub struct MissingScope {
 /// The [`SCOPES`] the login lacks. None when its token doesn't say what it may do, as with
 /// fine-grained tokens.
 pub async fn missing_scopes() -> Result<Option<Vec<MissingScope>>, GhError> {
+    Ok(granted_scopes()
+        .await?
+        .map(|granted| missing_from(&granted)))
+}
+
+/// The scopes of the token in use. None when it doesn't list them.
+pub async fn granted_scopes() -> Result<Option<Vec<String>>, GhError> {
     let headers = cached("scopes".into(), async {
         // `gh auth status` can list scopes too, but as JSON only in newer versions.
         let out = run(&["api", "--include", "user"], b"").await?;
@@ -723,24 +736,79 @@ pub async fn missing_scopes() -> Result<Option<Vec<MissingScope>>, GhError> {
         Ok(Value::from(headers.join("\n")))
     })
     .await?;
-    Ok(missing_in(headers.as_str().unwrap_or_default()))
+    Ok(scopes_in(headers.as_str().unwrap_or_default()))
 }
 
-fn missing_in(headers: &str) -> Option<Vec<MissingScope>> {
-    let granted: Vec<&str> = headers
+fn scopes_in(headers: &str) -> Option<Vec<String>> {
+    headers
         .lines()
         .filter_map(|l| l.split_once(':'))
         .find(|(name, _)| name.eq_ignore_ascii_case("x-oauth-scopes"))
-        .map(|(_, scopes)| scopes.split(',').map(str::trim).collect())?;
-    let missing = SCOPES
-        .iter()
-        .filter(|(scope, _, broader)| {
-            !granted.contains(scope) && !broader.iter().any(|b| granted.contains(b))
+        .map(|(_, scopes)| {
+            let scopes = scopes.split(',').map(str::trim);
+            scopes.filter(|s| !s.is_empty()).map(String::from).collect()
         })
-        .map(|&(scope, why, _)| MissingScope { scope, why })
-        .collect();
-    Some(missing)
 }
+
+fn missing_from(granted: &[String]) -> Vec<MissingScope> {
+    let has = |scope: &str| granted.iter().any(|g| g == scope);
+    SCOPES
+        .iter()
+        .filter(|(scope, _, broader)| !has(scope) && !broader.iter().any(|b| has(b)))
+        .map(|&(scope, why, _)| MissingScope { scope, why })
+        .collect()
+}
+
+/// The public repos `owner` has, as `owner/name`, following all pages.
+pub async fn public_repos(owner: &str) -> Result<Vec<String>, GhError> {
+    #[derive(Deserialize)]
+    struct Data {
+        user: User,
+    }
+    #[derive(Deserialize)]
+    struct User {
+        repositories: Page,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Page {
+        nodes: Vec<Node>,
+        page_info: PageInfo,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Node {
+        name_with_owner: String,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct PageInfo {
+        has_next_page: bool,
+        end_cursor: Option<String>,
+    }
+
+    let mut repos = Vec::new();
+    let mut cursor: Option<String> = None;
+    loop {
+        let vars = json!({ "owner": owner, "cursor": cursor });
+        let page = graphql::<Data>(PUBLIC_REPOS, vars).await?.user.repositories;
+        repos.extend(page.nodes.into_iter().map(|n| n.name_with_owner));
+        if !page.page_info.has_next_page {
+            return Ok(repos);
+        }
+        cursor = page.page_info.end_cursor;
+    }
+}
+
+const PUBLIC_REPOS: &str = r#"
+query($owner: String!, $cursor: String) {
+  user(login: $owner) {
+    repositories(first: 100, after: $cursor, privacy: PUBLIC, ownerAffiliations: OWNER) {
+      nodes { nameWithOwner }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}"#;
 
 const REPO_METADATA: &str = r#"
 query($owner: String!, $name: String!) {
@@ -809,21 +877,36 @@ mod tests {
     #[test]
     fn cache_expires_after_ttl() {
         let mut cache = Cache::new(Duration::from_secs(60));
+        let key = |k: &str| (None, k.to_string());
         let t0 = Instant::now();
-        cache.put("q".into(), json!(1), t0);
+        cache.put(key("q"), json!(1), t0);
         assert_eq!(
-            cache.get("q", t0 + Duration::from_secs(59)).map(|(v, _)| v),
+            cache
+                .get(&key("q"), t0 + Duration::from_secs(59))
+                .map(|(v, _)| v),
             Some(json!(1))
         );
-        assert!(cache.get("q", t0 + Duration::from_secs(60)).is_none());
-        assert!(cache.get("other", t0).is_none());
+        assert!(cache.get(&key("q"), t0 + Duration::from_secs(60)).is_none());
+        assert!(cache.get(&key("other"), t0).is_none());
 
         // A later put drops the expired entry.
-        cache.put("r".into(), json!(2), t0 + Duration::from_secs(61));
+        cache.put(key("r"), json!(2), t0 + Duration::from_secs(61));
         assert_eq!(cache.entries.len(), 1);
+    }
 
-        cache.clear();
-        assert!(cache.get("r", t0 + Duration::from_secs(61)).is_none());
+    #[test]
+    fn cache_is_per_token() {
+        let mut cache = Cache::new(Duration::from_secs(60));
+        let now = Instant::now();
+        let [owner, visitor] = ["o", "v"].map(|t| (Some(t.to_string()), "q".to_string()));
+        cache.put(owner.clone(), json!("private"), now);
+        assert!(cache.get(&visitor, now).is_none());
+        assert!(cache.get(&(None, "q".into()), now).is_none());
+
+        cache.put(visitor.clone(), json!("public"), now);
+        cache.clear(&visitor.0);
+        assert!(cache.get(&visitor, now).is_none());
+        assert!(cache.get(&owner, now).is_some());
     }
 
     #[test]
@@ -855,7 +938,10 @@ mod tests {
     #[test]
     fn missing_scopes_from_headers() {
         let missing = |headers| {
-            missing_in(headers).map(|m| m.into_iter().map(|s| s.scope).collect::<Vec<_>>())
+            scopes_in(headers).map(|granted| {
+                let missing = missing_from(&granted);
+                missing.into_iter().map(|s| s.scope).collect::<Vec<_>>()
+            })
         };
         // `admin:org` includes `read:org`.
         let headers = "HTTP/2.0 200 OK\nX-Accepted-Oauth-Scopes: \nX-Oauth-Scopes: admin:org, gist, project, repo";

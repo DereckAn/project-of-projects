@@ -103,6 +103,17 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 
 **Sign in (online only).** With `POP_OWNER`, `POP_GITHUB_CLIENT_ID` and `POP_GITHUB_CLIENT_SECRET` set, every API route except the ones for the session answers 401 until the owner signs in, and the web app shows the sign-in page. `GET /api/auth/sign-in` sends the browser to GitHub with a random `state`, kept in a cookie; `GET /api/auth/callback` checks it, trades the code for a token and asks GitHub whose it is. Any login but `POP_OWNER` is refused and its token revoked. The session is an HTTP-only cookie with the token and its expiry, encrypted with a key made from the app's secret, so the server stores nothing and a new secret ends every session. It lasts 7 days, or as long as the token if that's less (8 hours for apps with expiring tokens). Each request runs `gh` and `git` with that token in `GH_TOKEN`; other programs, such as projects-cli, don't get it. Signing out, in Settings, also revokes the token. Without the three variables (locally) there is no sign-in and `gh` uses its own login; with only some of them the server doesn't start. New routes go in the `owner` router in `crates/server/src/main.rs`, which is the guarded one.
 
+**Visitors (online only).** With `POP_PUBLIC_TOKEN` also set, people can look around without signing in. Each of these holds without the others:
+
+- Only the `get` routes in the `visitor` router answer them; every other route and every write is a 401. A test tries every method on every route in the source.
+- A repo in the path has to be selected and public, or the answer is 404. Lists are cut to those projects by `selected`.
+- Their requests run with `POP_PUBLIC_TOKEN`, which can't see private repos. The server refuses to use one with any scope but `read:project`. That scope is needed for the issues' status; it also lets the token read the owner's private Project boards, of which only the status of issues in visible repos is used.
+- The cache is kept per token, and answers go out as `no-store`, so what the owner read never reaches a visitor.
+- Each visitor has 200 requests, and gets one back every 3 seconds. They're told apart by the `x-real-ip` header, which the host has to set itself, as Vercel does.
+- Server errors say nothing about the cause; it goes to the server's log.
+
+The web app hides the Inbox, Settings and everything that changes something (`useOwner` in `web/src/api.ts`), but only for looks. Packages aren't shown to visitors either, as reading them takes a scope that shows private ones too.
+
 **Writes from other sites.** The server refuses any write whose `Sec-Fetch-Site` header says another website sent it. JSON calls already fail there (CORS), but any page can submit a file form to localhost.
 
 **Project view.** One GraphQL query per project: default-branch history (oid, headline, committedDate, additions, deletions, author), open issues, open PRs (with review state and checks), releases, and the metadata blob. Commit diffs load on demand (`gh api repos/{o}/{r}/commits/{sha}`).
@@ -158,7 +169,7 @@ pinned = true           # optional, shows first
 |---|---|
 | `GET /api/repos` | All my repos + `initialized` flag, `initPr` (the open pull request that initializes it), cover path, metadata `status`, open/closed issue counts, default-branch CI state, latest release (tag, date, downloads) and package types (null when packages can't be read) |
 | `GET /api/overview` | Open and closed issues, ideas, open PRs and commits in the last 7 days, in total and per selected project; each project's CI state, last commit (merges skipped) and commits in the last 26 weeks; projects with failing default-branch CI; the 15 latest commits, issues and PRs of each project |
-| `GET /api/session` | Whether this server has a sign-in and whether the browser is signed in |
+| `GET /api/session` | Whether this server has a sign-in, whether the browser is signed in, and whether visitors can look around |
 | `GET /api/auth/sign-in`, `GET /api/auth/callback` | Go to GitHub and come back signed in, or to `/sign-in?error=` |
 | `POST /api/auth/sign-out` | Ends the session and revokes its token |
 | `GET /api/connection` | Scopes the `gh` login lacks, read from GitHub's `X-OAuth-Scopes` header (null when the token doesn't list them, or with an `error`), whether the token comes from the environment, whether a Modrinth token is set, where the selection is kept, and the clone folder |
@@ -219,6 +230,8 @@ Served over stdio by `crates/mcp`, from the same `projects.toml` and `gh` login 
 | `POP_STORE_REPO` | unset | Private GitHub repo (`owner/name`) that holds `projects.toml` instead of `POP_DATA_DIR`. It can be empty; a public one is refused. Reading it needs a token that can see it, changing the selection one that can write to it |
 | `POP_OWNER` | unset | The only GitHub login that can sign in. Set it with the next two to turn the sign-in on |
 | `POP_GITHUB_CLIENT_ID`, `POP_GITHUB_CLIENT_SECRET` | unset | A GitHub OAuth app (GitHub → Settings → Developer settings → OAuth apps) whose callback URL is `https://<address>/api/auth/callback` |
+| `POP_PUBLIC_TOKEN` | unset | Lets visitors in, to read public projects. A classic GitHub token of the owner with only the `read:project` scope; the server refuses any other |
+| `POP_STORE_TOKEN` | unset | Reads `POP_STORE_REPO` for visitors, who can't. A fine-grained token with read-only access to the contents of that repo alone. Needed when both of those are set |
 | `MODRINTH_TOKEN` | unset | Modrinth token with the `VERSION_CREATE` scope; only for publishing mod versions there |
 | `GH_TOKEN` | unset | Used by `gh` inside the container; set from the host with `gh auth token` |
 
@@ -286,6 +299,7 @@ Suggested order: M0 → M1 → M2 → M3 → M7 → M6 → M5 → M4 → M8 → 
 
 | Date | Decision | Why | Issue |
 |---|---|---|---|
+| 2026-12-27 | Visitors are read with their own token, limited to public data, instead of filtering what the owner's can see. The selection has a third token | If a filter is ever missed, there is nothing private to leak. The selection names private repos, so the visitors' token must not reach it | #139 |
 | 2026-12-27 | The session is an encrypted cookie that holds the owner's GitHub token, with `axum-extra` for the encryption; no session store and no refresh tokens | Online servers come and go, and nothing kept there can leak. When a token expires, signing in again is one click | #138 |
 | 2026-12-27 | Online, the selection is a `projects.toml` in a private GitHub repo (`POP_STORE_REPO`); locally it stays a file | Same format and still no database, git history keeps every change, and the names of private projects stay private | #137 |
 | 2026-12-27 | The online dashboard runs on Vercel's free plan, as a container. Settles the host left open for #136; Google Cloud Run is the fallback if Vercel's container beta doesn't last | The existing image works there without changes to the server, starts in under a second, and the domain and the owner's other sites are already on Vercel. Cloud Run takes uploads up to 32 MB, but needs a second cloud account | #136 |

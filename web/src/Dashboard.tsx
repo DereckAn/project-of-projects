@@ -32,7 +32,7 @@ import { issueHref, linkTo } from '@/lib/issue'
 import { repoName } from '@/lib/project'
 import { cn, timeAgo } from '@/lib/utils'
 
-import { getJson, useIdeas, useMe, useNotifications, useNow } from './api'
+import { getJson, useIdeas, useMe, useNotifications, useNow, useOwner } from './api'
 
 type Numbers = {
   openIssues: number
@@ -110,16 +110,19 @@ export default function Dashboard() {
   const calendar = useEntries(week)
   const weekEntries = calendar.data?.filter(inRepo)
   const error = overview.error ?? board.error ?? calendar.error ?? notifications.error ?? ideas.error
+  const owner = useOwner()
   const firstName = me.data && (me.data.name?.split(' ')[0] ?? me.data.login)
 
   return (
     <AppShell title="Dashboard" actions={<RefreshButton />}>
       <PageHeader
-        title={firstName ? `${greeting(hour)}, ${firstName}` : greeting(hour)}
+        title={!owner ? 'Dashboard' : firstName ? `${greeting(hour)}, ${firstName}` : greeting(hour)}
         description={
           <>
-            {unread === undefined ? (
-              'Loading your projects…'
+            {!owner ? (
+              'How the public projects are going.'
+            ) : unread === undefined ? (
+              'Loading the projects…'
             ) : (
               <>
                 You have{' '}
@@ -154,9 +157,11 @@ export default function Dashboard() {
           <CardContent className="flex flex-col items-center gap-2 py-10 text-center">
             <FolderIcon className="size-6 text-muted-foreground" />
             <Notice>No projects selected yet.</Notice>
-            <a href="/projects" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-              Select projects
-            </a>
+            {owner && (
+              <a href="/projects" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                Select projects
+              </a>
+            )}
           </CardContent>
         </Card>
       )}
@@ -235,7 +240,7 @@ export default function Dashboard() {
             )}
           </DashboardCard>
           <WeekCalendar week={week} entries={weekEntries} />
-          <div className="grid gap-4 md:grid-cols-2 xl:col-span-2 xl:grid-cols-3">
+          <div className={cn('grid gap-4 md:grid-cols-2 xl:col-span-2', owner && 'xl:grid-cols-3')}>
             <ListCard
               title="In progress"
               count={(n) => (n === 1 ? '1 issue being worked on' : `${n} issues being worked on`)}
@@ -250,26 +255,28 @@ export default function Dashboard() {
                 link: { href: issueHref(c.repo, c.number) },
               }))}
             />
-            <ListCard
-              title="Unread"
-              count={(n) => (n === 1 ? '1 notification' : `${n} notifications`)}
-              link={{ href: '/inbox', text: 'Inbox' }}
-              empty="You're all caught up."
-              items={allUnread?.filter(inRepo).map((n) => ({
-                key: n.id,
-                icon: <span className="mx-1 size-1.5 rounded-full bg-brand" />,
-                title: n.title,
-                about: repoName(n.repo),
-                at: n.updatedAt,
-                link: linkTo(n.url),
-              }))}
-            />
+            {owner && (
+              <ListCard
+                title="Unread"
+                count={(n) => (n === 1 ? '1 notification' : `${n} notifications`)}
+                link={{ href: '/inbox', text: 'Inbox' }}
+                empty="You're all caught up."
+                items={allUnread?.filter(inRepo).map((n) => ({
+                  key: n.id,
+                  icon: <span className="mx-1 size-1.5 rounded-full bg-brand" />,
+                  title: n.title,
+                  about: repoName(n.repo),
+                  at: n.updatedAt,
+                  link: linkTo(n.url),
+                }))}
+              />
+            )}
             <ListCard
               title="Latest ideas"
               count={(n) => (n === 1 ? '1 open idea' : `${n} open ideas`)}
               link={{ href: repo ? `/projects/${repo}?tab=ideas` : '/ideas', text: 'Ideas' }}
               empty="No ideas yet."
-              className="md:max-xl:col-span-2"
+              className={cn(owner && 'md:max-xl:col-span-2')}
               items={ideas.data?.filter(inRepo).map((i) => ({
                 key: i.url,
                 icon: <LightbulbIcon className="size-3.5 text-violet-400" />,

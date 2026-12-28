@@ -74,7 +74,7 @@ export default function CalendarPage() {
           entries.isPending
             ? 'Loading…'
             : entries.isError
-              ? "What's due and what shipped in your selected projects"
+              ? "What's due and what shipped in the selected projects"
               : countText(inPeriod) || `Nothing this ${view}`
         }
       />

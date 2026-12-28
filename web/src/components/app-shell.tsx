@@ -12,6 +12,7 @@ import {
   MagnifyingGlassIcon,
   ListChecksIcon,
   RowsIcon,
+  SignInIcon,
   StarIcon,
   TrayIcon,
 } from '@phosphor-icons/react'
@@ -38,7 +39,7 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from '@/components/ui/sidebar'
-import { getJson, refreshAll, useMe, useNotifications, useNow, useSyncedAt } from '@/api'
+import { getJson, refreshAll, useMe, useNotifications, useNow, useOwner, useSyncedAt } from '@/api'
 import { formatDateTime } from '@/lib/calendar'
 import { projectCode, projectColor, repoName } from '@/lib/project'
 import { cn, timeAgo } from '@/lib/utils'
@@ -99,6 +100,7 @@ function SyncedIndicator() {
 export function RefreshButton() {
   const queryClient = useQueryClient()
   const [refreshing, setRefreshing] = useState(false)
+  const owner = useOwner()
 
   async function refresh() {
     setRefreshing(true)
@@ -109,6 +111,7 @@ export function RefreshButton() {
     }
   }
 
+  if (!owner) return null
   return (
     <Button variant="outline" size="sm" onClick={refresh} disabled={refreshing}>
       <ArrowsClockwiseIcon className={cn(refreshing && 'animate-spin')} />
@@ -120,6 +123,7 @@ export function RefreshButton() {
 function AppSidebar({ onSearch }: { onSearch: () => void }) {
   const path = window.location.pathname
   const me = useMe()
+  const owner = useOwner()
   const projects = useQuery({
     queryKey: ['projects'],
     queryFn: () => getJson<Project[]>('/api/projects'),
@@ -203,14 +207,14 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
       </SidebarHeader>
 
       <SidebarContent>
-        <NavGroup items={nav.slice(0, 2)} />
+        <NavGroup items={nav.slice(0, owner ? 2 : 1)} />
         <NavGroup label="Workspace" items={nav.slice(2)} />
 
         <SidebarGroup>
-          <SidebarGroupLabel>Your projects</SidebarGroupLabel>
+          <SidebarGroupLabel>{owner ? 'Your projects' : 'All projects'}</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {projects.data?.length === 0 && (
+              {owner && projects.data?.length === 0 && (
                 <p className="px-2 py-1 text-xs text-muted-foreground">
                   Select repos on the Projects page.
                 </p>
@@ -238,10 +242,17 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
       <SidebarFooter>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton isActive={path === '/settings'} render={<a href="/settings" />}>
-              <GearSixIcon weight={path === '/settings' ? 'fill' : 'regular'} />
-              <span>Settings</span>
-            </SidebarMenuButton>
+            {owner ? (
+              <SidebarMenuButton isActive={path === '/settings'} render={<a href="/settings" />}>
+                <GearSixIcon weight={path === '/settings' ? 'fill' : 'regular'} />
+                <span>Settings</span>
+              </SidebarMenuButton>
+            ) : (
+              <SidebarMenuButton render={<a href="/sign-in" />}>
+                <SignInIcon />
+                <span>Sign in</span>
+              </SidebarMenuButton>
+            )}
           </SidebarMenuItem>
         </SidebarMenu>
         {me.data && (

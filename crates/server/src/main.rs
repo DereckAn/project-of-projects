@@ -8,6 +8,7 @@ use std::sync::Arc;
 use axum::extract::multipart::{Field, Multipart, MultipartError};
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{StatusCode, header};
+use axum::middleware::{from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
@@ -48,10 +49,9 @@ async fn main() {
         Ok(p) => p.parse().expect("POP_PORT must be a port number"),
         Err(_) => 4321,
     };
-    let state = Arc::new(AppState {
-        store: Store::from_env().expect("can't tell where projects.toml is"),
-        auth: auth::Auth::from_env().expect("sign-in is set up wrong"),
-    });
+    let store = Store::from_env().expect("can't tell where projects.toml is");
+    let auth = auth::Auth::from_env(&store).expect("sign-in is set up wrong");
+    let state = Arc::new(AppState { store, auth });
 
     // Run from the repo root (as `cargo run -p server` does). Unknown paths get
     // index.html so the React app can handle its own routes.
@@ -60,34 +60,34 @@ async fn main() {
         eprintln!("warning: web/dist not found; run `npm run build` in web/");
     }
 
-    // Every route here is for the owner only.
-    let owner = Router::new()
-        .route("/api/me", get(me))
-        .route("/api/connection", get(connection))
-        .route("/api/refresh", axum::routing::post(refresh))
+    let app = api(state).fallback_service(web);
+
+    // Localhost by default; the container sets POP_HOST=0.0.0.0 and compose
+    // publishes the port on the host's localhost only.
+    let host = std::env::var("POP_HOST").unwrap_or_else(|_| "127.0.0.1".into());
+    let listener = tokio::net::TcpListener::bind((host.as_str(), port))
+        .await
+        .unwrap_or_else(|e| panic!("can't listen on port {port}: {e}"));
+    println!("project-of-projects on http://localhost:{port}");
+    axum::serve(listener, app).await.unwrap();
+}
+
+/// Every API route. A route goes in `owner`, unless visitors may read it too.
+fn api(state: Shared) -> Router {
+    use axum::routing::{patch, post, put};
+    // Only `get` here, and only what may be seen without signing in. Lists have to come from
+    // `selected`, and a repo in the path has to be named `{owner}/{repo}` to be checked.
+    let visitor = Router::new()
         .route("/api/overview", get(get_overview))
         .route("/api/repos", get(repos))
-        .route("/api/projects", get(list_projects).post(select_project))
-        .route(
-            "/api/projects/{owner}/{repo}",
-            get(project_activity)
-                .patch(update_project)
-                .delete(unselect_project),
-        )
+        .route("/api/projects", get(list_projects))
+        .route("/api/projects/{owner}/{repo}", get(project_activity))
         .route(
             "/api/projects/{owner}/{repo}/commits/{sha}",
             get(commit_diff),
         )
-        .route(
-            "/api/projects/{owner}/{repo}/init",
-            axum::routing::post(init_repo).layer(DefaultBodyLimit::max(MAX_IMAGES)),
-        )
         .route("/api/img/{owner}/{repo}/{*path}", get(image))
         .route("/api/ideas", get(list_ideas))
-        .route(
-            "/api/projects/{owner}/{repo}/ideas",
-            axum::routing::post(create_idea),
-        )
         .route(
             "/api/projects/{owner}/{repo}/overview",
             get(project_overview),
@@ -95,39 +95,11 @@ async fn main() {
         .route("/api/projects/{owner}/{repo}/events", get(project_events))
         .route(
             "/api/projects/{owner}/{repo}/releases",
-            // Release files can be large, so no body limit; they're streamed to disk.
-            get(project_releases)
-                .post(create_release)
-                .layer(DefaultBodyLimit::disable()),
-        )
-        .route(
-            "/api/projects/{owner}/{repo}/modrinth",
-            get(modrinth_target),
-        )
-        .route("/api/projects/{owner}/{repo}/labels", get(repo_labels))
-        .route(
-            "/api/projects/{owner}/{repo}/issue-options",
-            get(issue_options),
-        )
-        .route(
-            "/api/projects/{owner}/{repo}/issues",
-            axum::routing::post(create_issue),
+            get(project_releases),
         )
         .route(
             "/api/projects/{owner}/{repo}/issues/{number}",
-            get(issue_detail).patch(update_issue),
-        )
-        .route(
-            "/api/projects/{owner}/{repo}/issues/{number}/comments",
-            axum::routing::post(comment_on_issue),
-        )
-        .route(
-            "/api/projects/{owner}/{repo}/issues/{number}/sub-issues",
-            axum::routing::post(add_sub_issue),
-        )
-        .route(
-            "/api/projects/{owner}/{repo}/issues/{number}/status",
-            axum::routing::put(set_issue_status),
+            get(issue_detail),
         )
         .route(
             "/api/projects/{owner}/{repo}/pulls/{number}",
@@ -140,38 +112,66 @@ async fn main() {
         .route("/api/board", get(get_board))
         .route("/api/calendar", get(get_calendar))
         .route("/api/timeline", get(get_timeline))
+        .layer(from_fn_with_state(state.clone(), auth::visitors_too));
+    let owner = Router::new()
+        .route("/api/me", get(me))
+        .route("/api/connection", get(connection))
+        .route("/api/refresh", post(refresh))
+        .route("/api/projects", post(select_project))
+        .route(
+            "/api/projects/{owner}/{repo}",
+            patch(update_project).delete(unselect_project),
+        )
+        .route(
+            "/api/projects/{owner}/{repo}/init",
+            post(init_repo).layer(DefaultBodyLimit::max(MAX_IMAGES)),
+        )
+        .route("/api/projects/{owner}/{repo}/ideas", post(create_idea))
+        .route(
+            "/api/projects/{owner}/{repo}/releases",
+            // Release files can be large, so no body limit; they're streamed to disk.
+            post(create_release).layer(DefaultBodyLimit::disable()),
+        )
+        .route(
+            "/api/projects/{owner}/{repo}/modrinth",
+            get(modrinth_target),
+        )
+        .route(
+            "/api/projects/{owner}/{repo}/issue-options",
+            get(issue_options),
+        )
+        .route("/api/projects/{owner}/{repo}/labels", get(repo_labels))
+        .route("/api/projects/{owner}/{repo}/issues", post(create_issue))
+        .route(
+            "/api/projects/{owner}/{repo}/issues/{number}",
+            patch(update_issue),
+        )
+        .route(
+            "/api/projects/{owner}/{repo}/issues/{number}/comments",
+            post(comment_on_issue),
+        )
+        .route(
+            "/api/projects/{owner}/{repo}/issues/{number}/sub-issues",
+            post(add_sub_issue),
+        )
+        .route(
+            "/api/projects/{owner}/{repo}/issues/{number}/status",
+            put(set_issue_status),
+        )
         .route("/api/notifications", get(list_notifications))
-        .route(
-            "/api/notifications/read",
-            axum::routing::post(read_all_notifications),
-        )
-        .route(
-            "/api/notifications/{id}/read",
-            axum::routing::post(read_notification),
-        )
-        .layer(axum::middleware::from_fn_with_state(
-            state.clone(),
-            auth::owner_only,
-        ));
-    let app = Router::new()
+        .route("/api/notifications/read", post(read_all_notifications))
+        .route("/api/notifications/{id}/read", post(read_notification))
+        .layer(from_fn_with_state(state.clone(), auth::owner_only));
+    let open = Router::new()
         .route("/api/session", get(auth::session))
         .route("/api/auth/sign-in", get(auth::sign_in))
         .route("/api/auth/callback", get(auth::callback))
-        .route("/api/auth/sign-out", axum::routing::post(auth::sign_out))
+        .route("/api/auth/sign-out", post(auth::sign_out));
+    open.merge(visitor)
         .merge(owner)
-        .layer(axum::middleware::from_fn(synced_header))
-        .layer(axum::middleware::from_fn(same_origin_writes))
+        .layer(from_fn(synced_header))
+        .layer(from_fn(same_origin_writes))
         .with_state(state)
-        .fallback_service(web);
-
-    // Localhost by default; the container sets POP_HOST=0.0.0.0 and compose
-    // publishes the port on the host's localhost only.
-    let host = std::env::var("POP_HOST").unwrap_or_else(|_| "127.0.0.1".into());
-    let listener = tokio::net::TcpListener::bind((host.as_str(), port))
-        .await
-        .unwrap_or_else(|e| panic!("can't listen on port {port}: {e}"));
-    println!("project-of-projects on http://localhost:{port}");
-    axum::serve(listener, app).await.unwrap();
 }
 
 /// `?refresh` on a GET skips the GitHub cache (the page's Refresh button).
@@ -251,14 +251,41 @@ async fn connection(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
     })))
 }
 
-async fn repos(Query(r): Query<Refresh>) -> Result<Json<Vec<gh::Repo>>, ApiError> {
+async fn repos(
+    State(s): State<Shared>,
+    Query(r): Query<Refresh>,
+) -> Result<Json<Vec<gh::Repo>>, ApiError> {
     r.apply();
-    Ok(Json(gh::repos().await?))
+    let mut repos = gh::repos().await?;
+    if s.auth.as_ref().is_some_and(|a| a.visiting().is_some()) {
+        let visible = selected(&s).await?;
+        repos.retain(|r| visible.iter().any(|p| p.repo == r.name_with_owner));
+    }
+    Ok(Json(repos))
+}
+
+/// The selected projects that whoever asks may see: all of them for the owner, the public
+/// ones for a visitor.
+async fn selected(s: &AppState) -> Result<Vec<store::Project>, StoreError> {
+    let visiting = s
+        .auth
+        .as_ref()
+        .and_then(|a| Some((a.owner(), a.visiting()?)));
+    let Some((owner, visitors)) = visiting else {
+        return s.store.load().await;
+    };
+    let load = gh::with_token(visitors.store_token.clone(), s.store.load());
+    let (mut projects, public) = tokio::join!(load, gh::public_repos(owner));
+    let public = public?;
+    if let Ok(projects) = &mut projects {
+        projects.retain(|p| public.iter().any(|r| r.eq_ignore_ascii_case(&p.repo)));
+    }
+    projects
 }
 
 /// The selected projects, pinned first; otherwise in the order they were selected.
 async fn ordered_projects(s: &AppState) -> Result<Vec<store::Project>, StoreError> {
-    let mut projects = s.store.load().await?;
+    let mut projects = selected(s).await?;
     projects.sort_by_key(|p| !p.pinned);
     Ok(projects)
 }
@@ -641,7 +668,7 @@ async fn list_ideas(
     Query(r): Query<Refresh>,
 ) -> Result<Json<Vec<Idea>>, ApiError> {
     r.apply();
-    let repos: Vec<String> = s.store.load().await?.into_iter().map(|p| p.repo).collect();
+    let repos: Vec<String> = selected(&s).await?.into_iter().map(|p| p.repo).collect();
     Ok(Json(ideas::list(&repos).await?))
 }
 
@@ -748,7 +775,7 @@ async fn get_board(
     Query(r): Query<Refresh>,
 ) -> Result<Json<Board>, ApiError> {
     r.apply();
-    let repos: Vec<String> = s.store.load().await?.into_iter().map(|p| p.repo).collect();
+    let repos: Vec<String> = selected(&s).await?.into_iter().map(|p| p.repo).collect();
     Ok(Json(board::board(&repos).await?))
 }
 
@@ -772,7 +799,7 @@ async fn get_calendar(
             "from and to must be RFC 3339 times, from before to".into(),
         )
     })?;
-    let repos: Vec<String> = s.store.load().await?.into_iter().map(|p| p.repo).collect();
+    let repos: Vec<String> = selected(&s).await?.into_iter().map(|p| p.repo).collect();
     Ok(Json(calendar::calendar(&repos, range).await?))
 }
 
@@ -854,7 +881,7 @@ async fn list_notifications(
     Query(q): Query<NotificationsQuery>,
 ) -> Result<Json<Vec<Notification>>, ApiError> {
     r.apply();
-    let repos: Vec<String> = s.store.load().await?.into_iter().map(|p| p.repo).collect();
+    let repos: Vec<String> = selected(&s).await?.into_iter().map(|p| p.repo).collect();
     Ok(Json(notifications::list(&repos, q.all.is_some()).await?))
 }
 
@@ -865,7 +892,7 @@ async fn read_notification(Path(id): Path<u64>) -> Result<StatusCode, ApiError> 
 
 /// Marks everything in the selected projects as read; other repos are left alone.
 async fn read_all_notifications(State(s): State<Shared>) -> Result<StatusCode, ApiError> {
-    let repos: Vec<String> = s.store.load().await?.into_iter().map(|p| p.repo).collect();
+    let repos: Vec<String> = selected(&s).await?.into_iter().map(|p| p.repo).collect();
     notifications::mark_all_read(&repos).await?;
     Ok(StatusCode::NO_CONTENT)
 }

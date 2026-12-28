@@ -17,7 +17,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { formatDate } from '@/lib/calendar'
 import { fileSize } from '@/lib/utils'
 
-import { getJson } from './api'
+import { getJson, useOwner } from './api'
 
 // Matches releases::Published in crates/core.
 type Published = {
@@ -72,6 +72,7 @@ function installCommand(p: Package, repo: string): string | null {
 export function ProjectReleases({ repo }: { repo: string }) {
   const queryClient = useQueryClient()
   const [creating, setCreating] = useState(false)
+  const owner = useOwner()
   // Changing it empties the form.
   const [formKey, setFormKey] = useState(0)
   const published = useQuery({
@@ -94,23 +95,27 @@ export function ProjectReleases({ repo }: { repo: string }) {
   return (
     <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-3">
-        <Button size="sm" className="self-end" onClick={() => setCreating(true)}>
-          <PlusIcon /> New release
-        </Button>
-        <NewReleaseDialog
-          key={formKey}
-          repo={repo}
-          open={creating}
-          setOpen={setCreating}
-          onPublished={(finished) => {
-            if (finished) {
-              setCreating(false)
-              setFormKey((k) => k + 1)
-            }
-            // The server dropped its cache, so this shows the new version everywhere.
-            queryClient.invalidateQueries()
-          }}
-        />
+        {owner && (
+          <>
+            <Button size="sm" className="self-end" onClick={() => setCreating(true)}>
+              <PlusIcon /> New release
+            </Button>
+            <NewReleaseDialog
+              key={formKey}
+              repo={repo}
+              open={creating}
+              setOpen={setCreating}
+              onPublished={(finished) => {
+                if (finished) {
+                  setCreating(false)
+                  setFormKey((k) => k + 1)
+                }
+                // The server dropped its cache, so this shows the new version everywhere.
+                queryClient.invalidateQueries()
+              }}
+            />
+          </>
+        )}
         {releases.length === 0 ? (
           <p className="text-sm text-muted-foreground">No releases yet.</p>
         ) : (
@@ -128,7 +133,7 @@ export function ProjectReleases({ repo }: { repo: string }) {
 
       <section className="flex flex-col gap-3">
         <h2 className="text-sm font-medium">Packages</h2>
-        {packagesError && <Notice>{packagesError}</Notice>}
+        {packagesError && <Notice>{owner ? packagesError : 'Packages are only shown to the owner.'}</Notice>}
         {packages?.length === 0 && (
           <p className="text-sm text-muted-foreground">No packages linked to this repo.</p>
         )}

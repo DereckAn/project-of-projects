@@ -16,7 +16,7 @@ import { issueHref } from '@/lib/issue'
 import { projectColor, repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
 
-import { getJson, type Idea, useIdeas } from './api'
+import { getJson, type Idea, useIdeas, useOwner } from './api'
 
 type NewIdea = { number: number; url: string }
 
@@ -26,6 +26,7 @@ export default function IdeasPage() {
   const ideas = useIdeas()
   const projects = useQuery({ queryKey: ['projects'], queryFn: () => getJson<{ repo: string }[]>('/api/projects') })
   const repos = projects.data?.map((p) => p.repo) ?? []
+  const canAdd = useOwner() && repos.length > 0
   const [creating, setCreating] = useState(false)
   const [saved, setSaved] = useState<(NewIdea & { repo: string }) | null>(null)
   const byRepo = new Map<string, Idea[]>()
@@ -37,18 +38,18 @@ export default function IdeasPage() {
         title="Ideas"
         description={
           <>
-            Open issues labeled <code className="font-mono">idea</code> across your selected projects.
+            Open issues labeled <code className="font-mono">idea</code> across the selected projects.
           </>
         }
         action={
-          repos.length > 0 && (
+          canAdd && (
             <Button onClick={() => setCreating(true)}>
               <PlusIcon /> New idea
             </Button>
           )
         }
       />
-      {repos.length > 0 && (
+      {canAdd && (
         <NewIdeaDialog
           repos={repos}
           open={creating}
@@ -85,9 +86,11 @@ export default function IdeasPage() {
             {repos.length > 0 ? (
               <>
                 <Notice>No ideas yet.</Notice>
-                <Button variant="outline" size="sm" onClick={() => setCreating(true)}>
-                  <PlusIcon /> New idea
-                </Button>
+                {canAdd && (
+                  <Button variant="outline" size="sm" onClick={() => setCreating(true)}>
+                    <PlusIcon /> New idea
+                  </Button>
+                )}
               </>
             ) : (
               <>
