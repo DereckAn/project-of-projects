@@ -5,6 +5,7 @@ mod auth;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use axum::body::Body;
 use axum::extract::multipart::{Field, Multipart, MultipartError};
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{StatusCode, header};
@@ -33,6 +34,7 @@ use pop_core::timeline;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
+use tokio::sync::mpsc;
 use tower_http::services::{ServeDir, ServeFile};
 
 struct AppState {
@@ -355,7 +357,7 @@ const MAX_IMAGES: usize = 50_000_000;
 async fn init_repo(
     Path((owner, repo)): Path<(String, String)>,
     mut form: Multipart,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Response, ApiError> {
     let repo = format!("{owner}/{repo}");
     let bad = |msg: String| ApiError(StatusCode::BAD_REQUEST, msg);
     gh::parse_repo(&repo).map_err(bad)?;
@@ -406,10 +408,32 @@ async fn init_repo(
         // da-proj would refuse too; this says what to fix.
         Err(e) => return Err(bad(format!("{e}. Fix that file in the repo instead"))),
     }
-    let url = init::open_pr(&repo, &answers, &images)
-        .await
-        .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))?;
-    Ok(Json(json!({ "url": url })))
+
+    // It takes a while, so the answer is one line of JSON per step and then the result.
+    let (send, lines) = mpsc::unbounded_channel::<Value>();
+    // Its own task, so a phone that loses the connection doesn't stop it halfway. The catalog
+    // finds the pull request later. Nobody listening anymore isn't a problem either.
+    tokio::spawn(gh::with_token(gh::current_token(), async move {
+        let _dir = dir;
+        let steps = init::STEPS.len();
+        let on_step = |i: usize| {
+            let _ = send.send(json!({ "step": i + 1, "of": steps, "text": init::STEPS[i] }));
+        };
+        let result = init::open_pr(&repo, &answers, &images, on_step).await;
+        let _ = send.send(match result {
+            Ok(url) => json!({ "url": url }),
+            Err(e) => json!({ "error": e }),
+        });
+    }));
+    let stream = futures_util::stream::unfold(lines, |mut lines| async {
+        let line = lines.recv().await?;
+        Some((
+            Ok::<_, std::convert::Infallible>(format!("{line}\n")),
+            lines,
+        ))
+    });
+    let kind = [(header::CONTENT_TYPE, "application/x-ndjson")];
+    Ok((kind, Body::from_stream(stream)).into_response())
 }
 
 #[derive(Deserialize)]
