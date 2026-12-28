@@ -15,9 +15,7 @@ export default function SignInPage({ visitors }: { visitors: boolean }) {
   return (
     <main className="flex min-h-svh items-center justify-center p-4">
       <div className="flex w-full max-w-sm flex-col items-center gap-5 rounded-2xl border bg-card p-8 text-center">
-        <span className="flex size-10 items-center justify-center rounded-xl bg-primary text-lg font-bold text-primary-foreground">
-          P
-        </span>
+        <img src="/logo.png" alt="" className="size-14" />
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">project-of-projects</h1>
           <p className="mt-0.5 text-sm text-muted-foreground">Only its owner can sign in.</p>
