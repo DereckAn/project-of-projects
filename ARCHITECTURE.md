@@ -234,6 +234,14 @@ Then open `http://localhost:4321`. The host's `gh` login can't be mounted (macOS
 
 **Native (for development).** `cargo run -p server` with `gh` logged in.
 
+**Online (planned, #135).** The same image as a container on Vercel's free plan. Tested in #136 on a private address, without a GitHub token:
+
+- `gh`, `git` and `bun` run, including a clone and projects-cli. Files can be written anywhere, but are lost when the container stops; `/tmp` holds 512 MB.
+- The server uses about 6 MB of memory, and the container with its tools about 110 MB, of 2 GB. After being idle the first answer takes about 0.7 s, then 0.2 s.
+- Vercel refuses uploads over 4.5 MB, so larger release files and images only work locally. Answers have the same limit unless they are streamed.
+- Vercel looks for `Containerfile.vercel` and sends requests to port 80, unless the project sets `PORT`. A first build takes about 3 minutes.
+- The free plan has 4 hours of CPU, 360 GB-hours of memory and a million requests a month. Past them Vercel can pause every project of the account, so visitors need a rate limit (#139).
+
 The MCP server runs the same image (`docker run … mcp`) or natively as the `mcp` binary; the README has the `claude mcp add` commands. Claude Code starts it from any folder, so `POP_DATA_DIR` must be an absolute path.
 
 ## Roadmap
@@ -269,6 +277,7 @@ Suggested order: M0 → M1 → M2 → M3 → M7 → M6 → M5 → M4 → M8 → 
 
 | Date | Decision | Why | Issue |
 |---|---|---|---|
+| 2026-12-27 | The online dashboard runs on Vercel's free plan, as a container. Settles the host left open for #136; Google Cloud Run is the fallback if Vercel's container beta doesn't last | The existing image works there without changes to the server, starts in under a second, and the domain and the owner's other sites are already on Vercel. Cloud Run takes uploads up to 32 MB, but needs a second cloud account | #136 |
 | 2026-12-27 | Settings live in the browser's `localStorage`, not on the server | They're about how one browser shows things, there is no database, and visitors of the online dashboard (#135) can have their own | #134 |
 | 2026-12-27 | Weeks start on Monday and dates read "Dec 27, 2026" unless Settings says otherwise; dates are always in English, not in the browser's language. The Calendar started on Sunday before | The reference and the other week views start on Monday, and the rest of the page is in English | #134 |
 | 2026-12-27 | Every page follows the [reference dashboard](https://nextjs-project-management-dashboard-kivo.shadcnadmin.com/) closely, down to sizes, spacing and colors, measured from its dark theme. Still our own code on shadcn/ui, none from the template | The owner wants that look, and small differences add up | #119 |
