@@ -49,7 +49,9 @@ pub struct Visitors {
     pub store_token: Option<String>,
     /// Set once `token` turned out to be as weak as it has to be.
     checked: OnceCell<()>,
-    limiter: Mutex<Limiter>,
+    /// How much one visitor may ask for, and all of them together.
+    each: Mutex<Limiter>,
+    all: Mutex<Limiter>,
 }
 
 /// The only scope a visitors' token may have. The status of issues comes from Project
@@ -66,7 +68,8 @@ impl Visitors {
             token,
             store_token,
             checked: OnceCell::new(),
-            limiter: Mutex::default(),
+            each: Mutex::new(Limiter::new(EACH)),
+            all: Mutex::new(Limiter::new(ALL)),
         })
     }
 
@@ -87,31 +90,45 @@ impl Visitors {
     }
 }
 
-/// Requests a visitor can make at once, enough for a page with many images.
-const BURST: f64 = 200.0;
-/// How fast they come back after that: 1200 an hour. GitHub allows 5000.
-const PER_SECOND: f64 = 1.0 / 3.0;
+/// How many requests can be made at once, and how many come back each second after that.
+type Limit = (f64, f64);
+
+/// For one visitor: enough for a page with many images, then 1200 an hour.
+const EACH: Limit = (200.0, 1.0 / 3.0);
+/// For all of them: 1800 an hour. GitHub allows the owner 5000, counting what they do
+/// themselves here and elsewhere, so many visitors can't use those up.
+const ALL: Limit = (1000.0, 0.5);
 
 /// How many requests each visitor has left, and when that was counted.
 // ponytail: per server instance; the host's own firewall if someone really attacks it.
-#[derive(Default)]
-struct Limiter(HashMap<String, (f64, Instant)>);
+struct Limiter {
+    limit: Limit,
+    left: HashMap<String, (f64, Instant)>,
+}
 
 impl Limiter {
+    fn new(limit: Limit) -> Self {
+        Self {
+            limit,
+            left: HashMap::new(),
+        }
+    }
+
     /// Whether `who` may make one more request.
     fn allow(&mut self, who: &str, now: Instant) -> bool {
+        let (burst, per_second) = self.limit;
         let refilled = |(left, at): (f64, Instant)| {
             let since = now.saturating_duration_since(at).as_secs_f64();
-            (left + since * PER_SECOND).min(BURST)
+            (left + since * per_second).min(burst)
         };
         // Whoever has everything back is as good as new.
-        if self.0.len() > 10_000 {
-            self.0.retain(|_, entry| refilled(*entry) < BURST);
+        if self.left.len() > 10_000 {
+            self.left.retain(|_, entry| refilled(*entry) < burst);
         }
-        let left = self.0.get(who).map_or(BURST, |entry| refilled(*entry));
+        let left = self.left.get(who).map_or(burst, |entry| refilled(*entry));
         let allowed = left >= 1.0;
         let left = if allowed { left - 1.0 } else { left };
-        self.0.insert(who.to_string(), (left, now));
+        self.left.insert(who.to_string(), (left, now));
         allowed
     }
 }
@@ -128,6 +145,10 @@ impl Auth {
         let [owner, id, secret] = names.map(|n| std::env::var(n).unwrap_or_default());
         let public = std::env::var("POP_PUBLIC_TOKEN").unwrap_or_default();
         if [&owner, &id, &secret, &public].iter().all(|v| v.is_empty()) {
+            // Vercel sets this one. Anyone can reach the server there.
+            if std::env::var_os("VERCEL").is_some() {
+                return Err(format!("online it needs {}", names.join(", ")));
+            }
             return Ok(None);
         }
         let mut auth = Self::new(owner, id, secret)
@@ -217,12 +238,10 @@ pub async fn visitors_too(State(s): State<Shared>, req: Request, next: Next) -> 
     let Some(visitors) = visitors else {
         return owner_only(State(s), req, next).await;
     };
-    if !visitors
-        .limiter
-        .lock()
-        .unwrap()
-        .allow(address(req.headers()), Instant::now())
-    {
+    let now = Instant::now();
+    let allowed = |limiter: &Mutex<Limiter>, who| limiter.lock().unwrap().allow(who, now);
+    // In this order, so someone who is already refused doesn't use up what others have.
+    if !(allowed(&visitors.each, address(req.headers())) && allowed(&visitors.all, "")) {
         let slow = ApiError(
             StatusCode::TOO_MANY_REQUESTS,
             "too many requests; wait a minute".into(),
@@ -464,7 +483,7 @@ mod tests {
 
     #[test]
     fn visitors_are_slowed_down() {
-        let mut limiter = Limiter::default();
+        let mut limiter = Limiter::new(EACH);
         let t0 = Instant::now();
         assert!((0..200).all(|_| limiter.allow("a", t0)));
         assert!(!limiter.allow("a", t0));

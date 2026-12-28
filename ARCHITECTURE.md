@@ -13,7 +13,7 @@ Status lives on the GitHub Project board, not in this document.
 5. Let Claude read and act on the same data (MCP server + skill).
 6. See each project's releases and GitHub Packages, and publish a release (app binaries, Minecraft mod `.jar` files) from the dashboard.
 
-7. Open it from anywhere: visitors see public projects read-only, and only the owner signs in (planned, #135).
+7. Open it from anywhere: visitors see public projects read-only, and only the owner signs in.
 
 Non-goals for now: multi-user, a database.
 
@@ -109,10 +109,12 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 - A repo in the path has to be selected and public, or the answer is 404. Lists are cut to those projects by `selected`.
 - Their requests run with `POP_PUBLIC_TOKEN`, which can't see private repos. The server refuses to use one with any scope but `read:project`. That scope is needed for the issues' status; it also lets the token read the owner's private Project boards, of which only the status of issues in visible repos is used.
 - The cache is kept per token, and answers go out as `no-store`, so what the owner read never reaches a visitor.
-- Each visitor has 200 requests, and gets one back every 3 seconds. They're told apart by the `x-real-ip` header, which the host has to set itself, as Vercel does.
+- Each visitor has 200 requests, and gets one back every 3 seconds. All of them together have 1000, and get one back every 2 seconds, because GitHub counts them against the owner's own 5000 an hour. They're told apart by the `x-real-ip` header, which the host has to set itself, as Vercel does.
 - Server errors say nothing about the cause; it goes to the server's log.
 
 The web app hides the Inbox, Settings and everything that changes something (`useOwner` in `web/src/api.ts`), but only for looks. Packages aren't shown to visitors either, as reading them takes a scope that shows private ones too.
+
+**What pages and programs get.** Every answer has a Content-Security-Policy: only scripts from the server itself run, so one hidden in a README or an issue does nothing, and no other site can show the dashboard in a frame. Images from repos have a stricter one, because an SVG can hold scripts. The programs the server starts don't get its own secrets, and only `gh` and `git` get the GitHub token (`add_token` in `gh.rs`).
 
 **Writes from other sites.** The server refuses any write whose `Sec-Fetch-Site` header says another website sent it. JSON calls already fail there (CORS), but any page can submit a file form to localhost.
 
@@ -149,6 +151,8 @@ web/                    # Vite app (bun); `bun run build` → web/dist, served b
 skills/project-of-projects/SKILL.md
 projects.toml
 Containerfile           # multi-stage: build web + Rust, small runtime image with gh and bun
+Containerfile.vercel    # link to Containerfile; Vercel only looks for this name
+vercel.json             # Vercel deploys main only
 compose.yaml            # works with `docker compose` and `podman compose`
 ```
 
@@ -239,7 +243,7 @@ Requires `gh auth status` with the `repo`, `read:org` and `project` scopes, plus
 
 ## Deployment and operations
 
-Local only, on macOS, Linux and Windows. Two ways to run it:
+On every PC (macOS, Linux and Windows), in a container or natively, and once online.
 
 **Container (default on every PC).** Needs Docker or Podman, `git` and a logged-in `gh` on the host. The image is prebuilt for amd64 and arm64 and published to `ghcr.io/dereckan/project-of-projects`, so no Rust or Node toolchain is needed on the host.
 
@@ -256,13 +260,20 @@ Then open `http://localhost:4321`. The host's `gh` login can't be mounted (macOS
 
 **Native (for development).** `cargo run -p server` with `gh` logged in.
 
-**Online (planned, #135).** The same image as a container on Vercel's free plan. Tested in #136 on a private address, without a GitHub token:
+**Online.** The same image runs as a container on Vercel's free plan, at the address in the README. The Vercel project is connected to this repo:
+
+- Every push to `main` builds a new version. Vercel's Deployment Checks hold it until the `rust` and `web` jobs of `ci.yml` pass, and only then does it get the address. Other branches aren't deployed (`vercel.json`), so the secrets are only ever used by code from `main`. GitHub holds no Vercel token.
+- To go back to an earlier version: `vercel rollback`, or Instant Rollback on the project's page.
+- Its variables, for Production only: `POP_OWNER`, `POP_GITHUB_CLIENT_ID`, `POP_GITHUB_CLIENT_SECRET`, `POP_PUBLIC_TOKEN`, `POP_STORE_REPO`, `POP_STORE_TOKEN`, and `PORT=4321`, which tells Vercel where the server listens. Never `GH_TOKEN`: requests bring their own token. Without a sign-in the server doesn't start there.
+- A changed variable needs a new deployment. A new client secret signs everyone out.
+
+What it can and can't do there:
 
 - `gh`, `git` and `bun` run, including a clone and projects-cli. Files can be written anywhere, but are lost when the container stops; `/tmp` holds 512 MB.
 - The server uses about 6 MB of memory, and the container with its tools about 110 MB, of 2 GB. After being idle the first answer takes about 0.7 s, then 0.2 s.
 - Vercel refuses uploads over 4.5 MB, so larger release files and images only work locally. Answers have the same limit unless they are streamed.
-- Vercel looks for `Containerfile.vercel` and sends requests to port 80, unless the project sets `PORT`. A first build takes about 3 minutes.
-- The free plan has 4 hours of CPU, 360 GB-hours of memory and a million requests a month. Past them Vercel can pause every project of the account, so visitors need a rate limit (#139).
+- A first build takes about 3 minutes.
+- The free plan has 4 hours of CPU, 360 GB-hours of memory and a million requests a month. Past them Vercel can pause every project of the account, so visitors have a rate limit.
 
 The MCP server runs the same image (`docker run … mcp`) or natively as the `mcp` binary; the README has the `claude mcp add` commands. Claude Code starts it from any folder, so `POP_DATA_DIR` must be an absolute path.
 
@@ -299,6 +310,7 @@ Suggested order: M0 → M1 → M2 → M3 → M7 → M6 → M5 → M4 → M8 → 
 
 | Date | Decision | Why | Issue |
 |---|---|---|---|
+| 2026-12-28 | Vercel builds `main` itself through its GitHub connection, and waits for CI with Deployment Checks, instead of a deploy job in GitHub Actions | A job would need a Vercel token in GitHub, and that token can change every project of the account | #141 |
 | 2026-12-27 | Visitors are read with their own token, limited to public data, instead of filtering what the owner's can see. The selection has a third token | If a filter is ever missed, there is nothing private to leak. The selection names private repos, so the visitors' token must not reach it | #139 |
 | 2026-12-27 | The session is an encrypted cookie that holds the owner's GitHub token, with `axum-extra` for the encryption; no session store and no refresh tokens | Online servers come and go, and nothing kept there can leak. When a token expires, signing in again is one click | #138 |
 | 2026-12-27 | Online, the selection is a `projects.toml` in a private GitHub repo (`POP_STORE_REPO`); locally it stays a file | Same format and still no database, git history keeps every change, and the names of private projects stay private | #137 |
