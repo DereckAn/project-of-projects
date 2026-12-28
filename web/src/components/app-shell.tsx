@@ -191,9 +191,7 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
           href="/dashboard"
           className="flex min-w-0 flex-1 items-center gap-2 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">
-            P
-          </span>
+          <img src="/logo.png" alt="" className="size-7 shrink-0" />
           <span className="grid min-w-0">
             <span className="truncate text-sm font-semibold">project-of-projects</span>
             <span className="truncate text-xs leading-3 text-subtle">
