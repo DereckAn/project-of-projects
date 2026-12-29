@@ -27,7 +27,7 @@ use pop_core::notifications::{self, Notification};
 use pop_core::overview::{self, Overview};
 use pop_core::portfolio;
 use pop_core::project::{self, ProjectOverview};
-use pop_core::pulls::{self, PullDetail};
+use pop_core::pulls::{self, OpenPull, PullDetail};
 use pop_core::releases::{self, NewRelease, Published};
 use pop_core::store::{self, Store, StoreError};
 use pop_core::tempdir::TempDir;
@@ -108,6 +108,7 @@ fn api(state: Shared) -> Router {
         )
         .route("/api/img/{owner}/{repo}/{*path}", get(image))
         .route("/api/ideas", get(list_ideas))
+        .route("/api/pulls", get(open_pulls))
         .route(
             "/api/projects/{owner}/{repo}/overview",
             get(project_overview),
@@ -173,6 +174,10 @@ fn api(state: Shared) -> Router {
         .route(
             "/api/projects/{owner}/{repo}/issues/{number}/comments",
             post(comment_on_issue),
+        )
+        .route(
+            "/api/projects/{owner}/{repo}/pulls/{number}/merge",
+            put(merge_pull),
         )
         .route(
             "/api/projects/{owner}/{repo}/issues/{number}/sub-issues",
@@ -799,6 +804,20 @@ async fn pull_files(
     Ok(Json(
         pulls::files(&format!("{owner}/{repo}"), number).await?,
     ))
+}
+
+/// Open pull requests across the selected projects.
+async fn open_pulls(State(s): State<Shared>) -> Result<Json<Vec<OpenPull>>, ApiError> {
+    let repos: Vec<String> = selected(&s).await?.into_iter().map(|p| p.repo).collect();
+    Ok(Json(pulls::open(&repos).await?))
+}
+
+async fn merge_pull(
+    Path((owner, repo, number)): Path<(String, String, u32)>,
+    Json(how): Json<pulls::Merge>,
+) -> Result<StatusCode, ApiError> {
+    pulls::merge(&format!("{owner}/{repo}"), number, &how).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Makes one change to an issue: its state, a label, an assignee or the milestone.

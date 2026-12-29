@@ -527,7 +527,7 @@ mod tests {
         let visitor = between("let visitor = Router", "let owner = Router");
         let owner = between("let owner = Router", "let open = Router");
         // Changing what visitors can read means changing this number, on purpose.
-        assert_eq!(routes(visitor).count(), 16);
+        assert_eq!(routes(visitor).count(), 17);
         assert!(routes(owner).count() > 15);
 
         for route in routes(visitor).chain(routes(owner)) {

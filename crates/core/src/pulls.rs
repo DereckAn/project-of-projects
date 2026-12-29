@@ -315,6 +315,100 @@ pub async fn detail(repo: &str, number: u32) -> Result<PullDetail, GhError> {
     Ok(raw.into())
 }
 
+/// An open pull request in the list of all of them.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenPull {
+    pub repo: String,
+    pub number: u32,
+    pub title: String,
+    pub updated_at: String,
+    pub author: Option<String>,
+    pub is_draft: bool,
+    /// Its last commit, to give to [`merge`].
+    pub sha: String,
+    /// GitHub's `MergeStateStatus`: CLEAN, UNSTABLE, BLOCKED, DIRTY (conflicts), ...
+    pub merge_state: String,
+    /// SUCCESS, FAILURE, PENDING, ... or None without checks.
+    pub checks: Option<String>,
+    /// How the repo merges: `merge`, `squash` or `rebase`.
+    pub method: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawRepo {
+    viewer_default_merge_method: String,
+    pull_requests: raw::Nodes<RawOpen>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawOpen {
+    number: u32,
+    title: String,
+    updated_at: String,
+    author: Option<Login>,
+    is_draft: bool,
+    head_ref_oid: String,
+    merge_state_status: String,
+    commits: raw::Nodes<raw::PrCommit>,
+}
+
+/// The open pull requests of `repos`, the last updated first.
+// ponytail: the last 50 per repo; read more pages if one ever has more.
+pub async fn open(repos: &[String]) -> Result<Vec<OpenPull>, GhError> {
+    let fields = "viewerDefaultMergeMethod \
+        pullRequests(states: OPEN, first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { \
+          number title updatedAt author { login } isDraft headRefOid mergeStateStatus \
+          commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } }";
+    let raw = gh::per_repo(repos, "", fields, serde_json::Map::new()).await?;
+    Ok(list(repos, raw))
+}
+
+fn list(repos: &[String], raw: Vec<RawRepo>) -> Vec<OpenPull> {
+    let mut pulls = Vec::new();
+    for (repo, r) in repos.iter().zip(raw) {
+        let method = r.viewer_default_merge_method.to_lowercase();
+        pulls.extend(r.pull_requests.nodes.into_iter().map(|p| {
+            let last = p.commits.nodes.into_iter().next();
+            OpenPull {
+                repo: repo.clone(),
+                number: p.number,
+                title: p.title,
+                updated_at: p.updated_at,
+                author: p.author.map(|a| a.login),
+                is_draft: p.is_draft,
+                sha: p.head_ref_oid,
+                merge_state: p.merge_state_status,
+                checks: last
+                    .and_then(|c| c.commit.status_check_rollup)
+                    .map(|r| r.state),
+                method: method.clone(),
+            }
+        }));
+    }
+    pulls.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    pulls
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Merge {
+    /// GitHub refuses if this is no longer the last commit.
+    pub sha: String,
+    pub method: String,
+}
+
+pub async fn merge(repo: &str, number: u32, how: &Merge) -> Result<(), GhError> {
+    let body = json!({ "sha": how.sha, "merge_method": how.method });
+    gh::write(
+        "PUT",
+        &format!("repos/{repo}/pulls/{number}/merge"),
+        Some(body),
+    )
+    .await
+}
+
 /// The files it changes.
 // ponytail: the first 100; the page links to GitHub for the rest.
 pub async fn files(repo: &str, number: u32) -> Result<Vec<FileDiff>, GhError> {
@@ -323,7 +417,30 @@ pub async fn files(repo: &str, number: u32) -> Result<Vec<FileDiff>, GhError> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::Value;
+
     use super::*;
+
+    #[test]
+    fn open_pulls_of_all_repos_newest_first() {
+        let pull = |number: u32, updated: &str, checks: Value| {
+            json!({ "number": number, "title": "t", "updatedAt": updated, "author": null,
+                    "isDraft": false, "headRefOid": "abc", "mergeStateStatus": "CLEAN",
+                    "commits": { "nodes": [{ "commit": { "statusCheckRollup": checks } }] } })
+        };
+        let raw = serde_json::from_value(json!([
+            { "viewerDefaultMergeMethod": "MERGE", "pullRequests": { "nodes": [
+                pull(1, "2026-12-01T00:00:00Z", json!(null)) ] } },
+            { "viewerDefaultMergeMethod": "SQUASH", "pullRequests": { "nodes": [
+                pull(2, "2026-12-02T00:00:00Z", json!({ "state": "SUCCESS" })) ] } }
+        ]))
+        .unwrap();
+        let got = list(&["me/a".into(), "me/b".into()], raw);
+        assert_eq!((got[0].repo.as_str(), got[0].number), ("me/b", 2));
+        assert_eq!(got[0].checks.as_deref(), Some("SUCCESS"));
+        assert_eq!(got[0].method, "squash");
+        assert_eq!((got[1].repo.as_str(), &got[1].checks), ("me/a", &None));
+    }
 
     #[test]
     fn detail_reads_checks_reviewers_and_reviews() {
