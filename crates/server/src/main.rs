@@ -19,6 +19,7 @@ use pop_core::calendar::{self, Entry};
 use pop_core::events::{self, Event};
 use pop_core::gh::{self, GhError};
 use pop_core::ideas::{self, Idea};
+use pop_core::images;
 use pop_core::init;
 use pop_core::issues::{self, IssueDetail, NewIssue};
 use pop_core::meta::{MetaError, Metadata};
@@ -50,7 +51,7 @@ type Shared = Arc<AppState>;
 /// What the pages may load, and that no other site may show them in a frame. Only scripts
 /// from here run, so one hidden in a README or an issue does nothing. Those do bring images
 /// and videos from anywhere, and inline styles.
-const PAGE_POLICY: &str = "default-src 'self'; img-src 'self' https: data:; media-src https:; font-src 'self' data:; \
+const PAGE_POLICY: &str = "default-src 'self'; img-src 'self' https: data: blob:; media-src https:; font-src 'self' data:; \
     style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; \
     frame-ancestors 'none'";
 
@@ -171,6 +172,10 @@ fn api(state: Shared) -> Router {
         .route(
             "/api/projects/{owner}/{repo}/init",
             post(init_repo).layer(DefaultBodyLimit::max(MAX_IMAGES)),
+        )
+        .route(
+            "/api/projects/{owner}/{repo}/images",
+            post(edit_images).layer(DefaultBodyLimit::max(MAX_IMAGES)),
         )
         .route(
             "/api/projects/{owner}/{repo}/portfolio",
@@ -380,7 +385,7 @@ async fn select_project(
     })
 }
 
-/// The most that the images of one init may weigh together.
+/// The most that the images of one init or change may weigh together.
 const MAX_IMAGES: usize = 50_000_000;
 
 /// Opens the pull request that initializes a repo. The form has the metadata as JSON in
@@ -404,12 +409,7 @@ async fn init_repo(
             let parsed = serde_json::from_str(&field.text().await?);
             answers = Some(parsed.map_err(|e| bad(format!("answers: {e}")))?);
         } else if part == "cover" || part == "gallery" {
-            let mut name = upload_name(&field)?;
-            if activity::image_mime(&name).is_none() {
-                return Err(bad(format!(
-                    "`{name}` is not an image the dashboard can show"
-                )));
-            }
+            let mut name = image_name(&field)?;
             if part == "cover" {
                 let ext = name.rsplit('.').next().unwrap_or_default();
                 name = format!("cover.{}", ext.to_ascii_lowercase());
@@ -465,6 +465,39 @@ async fn init_repo(
     });
     let kind = [(header::CONTENT_TYPE, "application/x-ndjson")];
     Ok((kind, Body::from_stream(stream)).into_response())
+}
+
+/// Opens a pull request that changes the images of an initialized repo: a new `cover`, more
+/// `gallery` files, and the paths to `remove`.
+async fn edit_images(
+    Path((owner, repo)): Path<(String, String)>,
+    mut form: Multipart,
+) -> Result<Json<images::Opened>, ApiError> {
+    let repo = format!("{owner}/{repo}");
+    let bad = |msg: String| ApiError(StatusCode::BAD_REQUEST, msg);
+    gh::parse_repo(&repo).map_err(bad)?;
+    let mut change = images::Change::default();
+    while let Some(field) = form.next_field().await? {
+        let part = field.name().unwrap_or_default().to_string();
+        if part == "remove" {
+            change.remove.push(field.text().await?);
+        } else if part == "cover" || part == "gallery" {
+            let name = image_name(&field)?;
+            let bytes = field.bytes().await?.to_vec();
+            let upload = images::Upload { name, bytes };
+            if part == "cover" {
+                change.cover = Some(upload);
+            } else if change.gallery.iter().any(|g| g.name == upload.name) {
+                return Err(bad(format!("two files would be named `{}`", upload.name)));
+            } else {
+                change.gallery.push(upload);
+            }
+        }
+    }
+    if change.cover.is_none() && change.gallery.is_empty() && change.remove.is_empty() {
+        return Err(bad("nothing to change".into()));
+    }
+    Ok(Json(images::open_pr(&repo, &change).await?.map_err(bad)?))
 }
 
 /// Saves the portfolio's keys in a repo that is already initialized.
@@ -569,6 +602,16 @@ fn upload_name(field: &Field<'_>) -> Result<String, ApiError> {
         let msg = format!("`{given}` is not a usable file name");
         ApiError(StatusCode::BAD_REQUEST, msg)
     })
+}
+
+/// [`upload_name`], for an image.
+fn image_name(field: &Field<'_>) -> Result<String, ApiError> {
+    let name = upload_name(field)?;
+    if activity::image_mime(&name).is_none() {
+        let msg = format!("`{name}` is not an image the dashboard can show");
+        return Err(ApiError(StatusCode::BAD_REQUEST, msg));
+    }
+    Ok(name)
 }
 
 /// Streams an uploaded file to `dir/name`; refuses a name that is already taken there.

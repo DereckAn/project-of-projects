@@ -10,6 +10,8 @@ export type OpenPull = {
   updatedAt: string
   author: string | null
   isDraft: boolean
+  /** Null when it comes from a fork. */
+  branch: string | null
   /** The commit to merge, so nothing pushed since is merged unseen. */
   sha: string
   mergeState: string

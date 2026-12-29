@@ -8,6 +8,7 @@ import {
 import { useState } from 'react'
 
 import { AppShell, Notice, ProjectChip, RefreshButton } from '@/components/app-shell'
+import { EditImages } from '@/components/edit-images'
 import { type Issue, IssueRows } from '@/components/issue-row'
 import { NewIssueDialog } from '@/components/new-issue'
 import { PersonAvatar } from '@/components/person-avatar'
@@ -57,6 +58,7 @@ type Metadata = {
   status: 'active' | 'archived' | 'in-progress'
   technologies: string[]
   demo: string | null
+  images: { cover: string | null }
 }
 
 type Commit = {
@@ -173,7 +175,7 @@ function Body({ a }: { a: Activity }) {
         </div>
       </header>
 
-      <Tabs defaultValue={new URLSearchParams(window.location.search).get('tab') ?? 'overview'} className="rounded-2xl bg-panel p-1 ring-1 ring-border">
+      <Tabs defaultValue={new URLSearchParams(window.location.search).get('tab') ?? 'overview'} className="rounded-2xl bg-panel p-1 ring-1 ring-border [&_[role=tabpanel]]:p-2 sm:[&_[role=tabpanel]]:px-4 sm:[&_[role=tabpanel]]:pb-4">
         <div className="overflow-x-auto">
           <TabsList variant="line" aria-label="Project activity" className="mb-1 px-2">
             {tabs.map(([value, label, count]) => (
@@ -349,11 +351,18 @@ function PullRequests({ a }: { a: Activity }) {
 const img = (a: Activity, path: string) => `/api/img/${a.nameWithOwner}/${path}`
 
 function Images({ a }: { a: Activity }) {
-  if (a.images.length === 0 && a.progress.length === 0) {
-    return <Empty>No images in proj-images/.</Empty>
-  }
+  const owner = useOwner()
+  const cover = a.metadata?.images.cover?.replace(/^\//, '')
   return (
     <div className="flex flex-col gap-8">
+      {owner && a.metadata && (
+        <EditImages
+          repo={a.nameWithOwner}
+          cover={a.images.find((path) => path === cover)}
+          gallery={a.images.filter((path) => path !== cover)}
+        />
+      )}
+      {a.images.length === 0 && a.progress.length === 0 && <Empty>No images in proj-images/.</Empty>}
       {a.progress.length > 0 && (
         <section>
           <h2 className="mb-3 text-sm font-medium text-muted-foreground">Progress</h2>
@@ -441,5 +450,5 @@ function Stat({ add, del }: { add: number; del: number }) {
 }
 
 function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="py-6 text-sm text-muted-foreground">{children}</p>
+  return <p className="py-2 text-sm text-muted-foreground">{children}</p>
 }

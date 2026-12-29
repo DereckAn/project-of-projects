@@ -441,7 +441,7 @@ pub fn image_mime(name: &str) -> Option<&'static str> {
     })
 }
 
-fn image_files(tree: Option<raw::Tree>) -> impl Iterator<Item = String> {
+pub(crate) fn image_files(tree: Option<raw::Tree>) -> impl Iterator<Item = String> {
     tree.map(|t| t.entries)
         .unwrap_or_default()
         .into_iter()

@@ -1,16 +1,17 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { FolderPlusIcon, GitPullRequestIcon, XIcon } from '@phosphor-icons/react'
+import { FolderPlusIcon, GitPullRequestIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 
 import { change, uploadError, useConnection } from '@/api'
 import { Notice } from '@/components/app-shell'
-import { DropZone } from '@/components/drop-zone'
+import { ImageField } from '@/components/image-field'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { tooBig } from '@/lib/images'
 import { repoName } from '@/lib/project'
-import { cn, fileSize, mergeFiles, splitList } from '@/lib/utils'
+import { cn, splitList } from '@/lib/utils'
 
 type Option = { name: string; label: string; placeholder?: string; type?: string }
 
@@ -94,9 +95,9 @@ function InitDialog({
         details: list('details'),
       }),
     }
-    const size = [...cover, ...gallery].reduce((sum, f) => sum + f.size, 0)
-    if (size > MAX_IMAGES) {
-      setError(`The images are ${fileSize(size)} together. The limit is ${fileSize(MAX_IMAGES)}.`)
+    const big = tooBig([...cover, ...gallery])
+    if (big) {
+      setError(big)
       return
     }
     const body = new FormData()
@@ -243,80 +244,4 @@ async function readSteps(res: Response, onStep: (step: Step) => void): Promise<s
     }
   }
   throw new Error('The connection was lost. Refresh in a minute: the pull request may still open.')
-}
-
-// Match MAX_IMAGES in crates/server and activity::image_mime in crates/core.
-const MAX_IMAGES = 50_000_000
-const IMAGE = /\.(png|jpe?g|webp|gif|avif|svg)$/i
-
-/** A drop area for images with their thumbnails. Without `multiple`, a new one replaces the old. */
-function ImageField({
-  label,
-  files,
-  setFiles,
-  multiple,
-}: {
-  label: string
-  files: File[]
-  setFiles: (files: File[]) => void
-  multiple?: boolean
-}) {
-  const [refused, setRefused] = useState<string[]>([])
-  return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <span className="text-sm font-medium">{label}</span>
-      <DropZone
-        multiple={multiple}
-        accept=".png,.jpg,.jpeg,.webp,.gif,.avif,.svg"
-        onFiles={(added) => {
-          const images = added.filter((f) => IMAGE.test(f.name))
-          setRefused(added.filter((f) => !images.includes(f)).map((f) => f.name))
-          if (images.length) setFiles(multiple ? mergeFiles(files, images) : images.slice(0, 1))
-        }}
-      >
-        {multiple ? 'Drop images here or click to choose' : 'Drop an image here or click to choose'}
-      </DropZone>
-      {refused.length > 0 && (
-        <p role="alert" className="text-xs break-all text-destructive">
-          Not added: {refused.join(', ')}. Use PNG, JPG, WebP, GIF, AVIF or SVG.
-        </p>
-      )}
-      {files.length > 0 && (
-        <ul className="flex flex-wrap gap-2 pt-1">
-          {files.map((f) => (
-            // The key changes with the content, so a replaced image gets a new thumbnail.
-            <Thumbnail
-              key={`${f.name} ${f.size} ${f.lastModified}`}
-              file={f}
-              onRemove={() => setFiles(files.filter((o) => o !== f))}
-            />
-          ))}
-        </ul>
-      )}
-    </div>
-  )
-}
-
-function Thumbnail({ file, onRemove }: { file: File; onRemove: () => void }) {
-  const [url] = useState(() => URL.createObjectURL(file))
-  return (
-    <li className="relative" title={file.name}>
-      <img
-        src={url}
-        alt={file.name}
-        onLoad={() => URL.revokeObjectURL(url)}
-        className="size-16 rounded-md bg-muted object-cover ring-1 ring-border"
-      />
-      <Button
-        type="button"
-        size="icon-xs"
-        variant="secondary"
-        aria-label={`Remove ${file.name}`}
-        onClick={onRemove}
-        className="absolute -top-1.5 -right-1.5 rounded-full"
-      >
-        <XIcon />
-      </Button>
-    </li>
-  )
 }

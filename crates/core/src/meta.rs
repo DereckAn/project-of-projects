@@ -81,6 +81,55 @@ pub fn parse(file: Option<&str>) -> Result<Metadata, MetaError> {
     serde_yaml::from_str(yaml).map_err(|e| MetaError::Invalid(e.to_string()))
 }
 
+/// `text` with these images and everything else as it was, comments included. The error is
+/// a message for the user.
+pub fn set_images(text: &str, images: &Images) -> Result<String, String> {
+    let mut want = parse(Some(text)).map_err(|e| e.to_string())?;
+    let yaml = front_matter(text).unwrap_or_default();
+    // A JSON string is also a YAML one, so odd names get quotes and plain ones stay plain.
+    let value = |p: &String| {
+        let plain = p
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "/-_.".contains(c));
+        if plain { p.clone() } else { format!("{p:?}") }
+    };
+    let mut block = "images:\n".to_string();
+    if let Some(cover) = &images.cover {
+        block += &format!("  cover: {}\n", value(cover));
+    }
+    match images.gallery.as_deref() {
+        None | Some([]) => block += "  gallery: []\n",
+        Some(gallery) => {
+            block += "  gallery:\n";
+            for path in gallery {
+                block += &format!("    - {}\n", value(path));
+            }
+        }
+    }
+
+    let mut out = String::new();
+    let (mut inside, mut found) = (false, false);
+    for line in yaml.split_inclusive('\n') {
+        if line.starts_with("images:") {
+            (inside, found) = (true, true);
+            out += &block;
+        } else if !inside || !(line.starts_with([' ', '\t']) || line.trim().is_empty()) {
+            inside = false;
+            out += line;
+        }
+    }
+    if !found {
+        out += &block;
+    }
+    let new = text.replacen(yaml, &out, 1);
+    // Written by hand, the block can have a shape this doesn't know.
+    want.images = images.clone();
+    match parse(Some(&new)) {
+        Ok(got) if got == want => Ok(new),
+        _ => Err("can't change `images` in .project-metadata.mdx. Edit it by hand".into()),
+    }
+}
+
 /// The text between the opening `---` line and the next `---` line.
 fn front_matter(text: &str) -> Option<&str> {
     let text = text.trim_start_matches('\u{feff}');
