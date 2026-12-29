@@ -8,6 +8,7 @@ import {
 import { useState } from 'react'
 
 import { AppShell, Notice, ProjectChip, RefreshButton } from '@/components/app-shell'
+import { EditImages } from '@/components/edit-images'
 import { type Issue, IssueRows } from '@/components/issue-row'
 import { NewIssueDialog } from '@/components/new-issue'
 import { PersonAvatar } from '@/components/person-avatar'
@@ -57,6 +58,7 @@ type Metadata = {
   status: 'active' | 'archived' | 'in-progress'
   technologies: string[]
   demo: string | null
+  images: { cover: string | null }
 }
 
 type Commit = {
@@ -349,11 +351,18 @@ function PullRequests({ a }: { a: Activity }) {
 const img = (a: Activity, path: string) => `/api/img/${a.nameWithOwner}/${path}`
 
 function Images({ a }: { a: Activity }) {
-  if (a.images.length === 0 && a.progress.length === 0) {
-    return <Empty>No images in proj-images/.</Empty>
-  }
+  const owner = useOwner()
+  const cover = a.metadata?.images.cover?.replace(/^\//, '')
   return (
     <div className="flex flex-col gap-8">
+      {owner && a.metadata && (
+        <EditImages
+          repo={a.nameWithOwner}
+          cover={a.images.find((path) => path === cover)}
+          gallery={a.images.filter((path) => path !== cover)}
+        />
+      )}
+      {a.images.length === 0 && a.progress.length === 0 && <Empty>No images in proj-images/.</Empty>}
       {a.progress.length > 0 && (
         <section>
           <h2 className="mb-3 text-sm font-medium text-muted-foreground">Progress</h2>

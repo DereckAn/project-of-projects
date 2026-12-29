@@ -6,6 +6,7 @@ pub mod calendar;
 pub mod events;
 pub mod gh;
 pub mod ideas;
+pub mod images;
 pub mod init;
 pub mod issues;
 pub mod meta;

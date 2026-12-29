@@ -325,6 +325,8 @@ pub struct OpenPull {
     pub updated_at: String,
     pub author: Option<String>,
     pub is_draft: bool,
+    /// None when it comes from a fork, where anyone picks the name.
+    pub branch: Option<String>,
     /// Its last commit, to give to [`merge`].
     pub sha: String,
     /// GitHub's `MergeStateStatus`: CLEAN, UNSTABLE, BLOCKED, DIRTY (conflicts), ...
@@ -350,6 +352,8 @@ struct RawOpen {
     updated_at: String,
     author: Option<Login>,
     is_draft: bool,
+    head_ref_name: String,
+    is_cross_repository: bool,
     head_ref_oid: String,
     merge_state_status: String,
     commits: raw::Nodes<raw::PrCommit>,
@@ -360,7 +364,7 @@ struct RawOpen {
 pub async fn open(repos: &[String]) -> Result<Vec<OpenPull>, GhError> {
     let fields = "viewerDefaultMergeMethod \
         pullRequests(states: OPEN, first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { \
-          number title updatedAt author { login } isDraft headRefOid mergeStateStatus \
+          number title updatedAt author { login } isDraft headRefName isCrossRepository headRefOid mergeStateStatus \
           commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } }";
     let raw = gh::per_repo(repos, "", fields, serde_json::Map::new()).await?;
     Ok(list(repos, raw))
@@ -379,6 +383,7 @@ fn list(repos: &[String], raw: Vec<RawRepo>) -> Vec<OpenPull> {
                 updated_at: p.updated_at,
                 author: p.author.map(|a| a.login),
                 is_draft: p.is_draft,
+                branch: (!p.is_cross_repository).then_some(p.head_ref_name),
                 sha: p.head_ref_oid,
                 merge_state: p.merge_state_status,
                 checks: last
@@ -425,7 +430,8 @@ mod tests {
     fn open_pulls_of_all_repos_newest_first() {
         let pull = |number: u32, updated: &str, checks: Value| {
             json!({ "number": number, "title": "t", "updatedAt": updated, "author": null,
-                    "isDraft": false, "headRefOid": "abc", "mergeStateStatus": "CLEAN",
+                    "isDraft": false, "headRefName": "fix", "isCrossRepository": number == 1,
+                    "headRefOid": "abc", "mergeStateStatus": "CLEAN",
                     "commits": { "nodes": [{ "commit": { "statusCheckRollup": checks } }] } })
         };
         let raw = serde_json::from_value(json!([
@@ -439,6 +445,8 @@ mod tests {
         assert_eq!((got[0].repo.as_str(), got[0].number), ("me/b", 2));
         assert_eq!(got[0].checks.as_deref(), Some("SUCCESS"));
         assert_eq!(got[0].method, "squash");
+        assert_eq!(got[0].branch.as_deref(), Some("fix"));
+        assert_eq!(got[1].branch, None);
         assert_eq!((got[1].repo.as_str(), &got[1].checks), ("me/a", &None));
     }
 
