@@ -114,6 +114,8 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 
 The web app hides the Inbox, Settings and everything that changes something (`useOwner` in `web/src/api.ts`), but only for looks. Packages aren't shown to visitors either, as reading them takes a scope that shows private ones too.
 
+**Moving between pages.** The web app opens its own links without loading again (`App.tsx`), through the browser's Navigation API; in a browser without it they are normal page loads. What was fetched stays in memory until the tab closes, so a page seen before shows at once and is fetched again in the background. After any change (`change` in `api.ts`) the next page starts over, so nothing shows how it was before. Signing in or out loads the app again, and nothing is kept on disk, so the owner's data never reaches whoever uses the browser next.
+
 **What pages and programs get.** Every answer has a Content-Security-Policy: only scripts from the server itself run, so one hidden in a README or an issue does nothing, and no other site can show the dashboard in a frame. Images from repos have a stricter one, because an SVG can hold scripts. The programs the server starts don't get its own secrets, and only `gh` and `git` get the GitHub token (`add_token` in `gh.rs`).
 
 **Writes from other sites.** The server refuses any write whose `Sec-Fetch-Site` header says another website sent it. JSON calls already fail there (CORS), but any page can submit a file form to localhost.
@@ -135,7 +137,7 @@ Private repos can't use raw GitHub URLs from the browser, so the server fetches 
 | Backend | Rust, Axum, Tokio | Preferred language; Axum is the most-used Rust web framework. |
 | GitHub access | `gh` CLI via `tokio::process` | Uses the existing `gh` login, so there's no token to manage. GraphQL keeps it to one call per view. |
 | Metadata parsing | `serde` + `serde_yaml` on the front matter | The MDX body isn't needed. |
-| Cache | In-memory map with a TTL (~60 s) | Enough for a single-user local tool. |
+| Cache | In-memory map with a TTL (~60 s) | Enough for a single-user local tool. The web app keeps its own copy per tab. |
 | MCP | `rmcp` (official Rust MCP SDK) | Same language and same `core` crate as the server. |
 | Frontend | React + Vite + TypeScript + Tailwind + TanStack Query, built with bun; components from shadcn/ui on the ui-sdk base (Nova preset), Phosphor icons, Instrument Sans and JetBrains Mono, inset sidebar layout, dark mode only. `web/src/index.css` holds the whole theme: colors, type scale and corners | More mature than the Rust options (Leptos, Dioxus) for cards, galleries, diff views and charts. shadcn components live in `web/src/components/ui/` and are edited like our own code. See Open questions. |
 | projects-cli | Stays TypeScript (Bun, published to npm) | It works and is published. A Rust rewrite is an open question. |
@@ -311,6 +313,7 @@ Suggested order: M0 → M1 → M2 → M3 → M7 → M6 → M5 → M4 → M8 → 
 
 | Date | Decision | Why | Issue |
 |---|---|---|---|
+| 2026-12-28 | The web app opens its pages with the browser's Navigation API, not a router library, and keeps what it fetched in memory | Every page change loaded the app and its data again. The API covers links, the back button and scrolling in a few lines; a router would replace links and paths everywhere | #169 |
 | 2026-12-28 | Online, requests are also limited by a rule in Vercel's firewall | The server's own limit counts per instance, and 260 quick requests went through ten of them without reaching it | #141 |
 | 2026-12-28 | Vercel builds `main` itself through its GitHub connection, and waits for CI with Deployment Checks, instead of a deploy job in GitHub Actions | A job would need a Vercel token in GitHub, and that token can change every project of the account | #141 |
 | 2026-12-27 | Visitors are read with their own token, limited to public data, instead of filtering what the owner's can see. The selection has a third token | If a filter is ever missed, there is nothing private to leak. The selection names private repos, so the visitors' token must not reach it | #139 |

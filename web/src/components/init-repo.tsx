@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { FolderPlusIcon, GitPullRequestIcon, XIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 
-import { uploadError } from '@/api'
+import { change, uploadError } from '@/api'
 import { Notice } from '@/components/app-shell'
 import { DropZone } from '@/components/drop-zone'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -93,7 +93,7 @@ function InitDialog({ repo, open, setOpen }: { repo: string; open: boolean; setO
     setSaving(true)
     setError(null)
     try {
-      const res = await fetch(`/api/projects/${repo}/init`, { method: 'POST', body })
+      const res = await change(`/api/projects/${repo}/init`, { method: 'POST', body })
       if (!res.ok) throw new Error(await uploadError(res))
       const url = await readSteps(res, setStep)
       // Straight into the list: GitHub can take a moment to report a new pull request.

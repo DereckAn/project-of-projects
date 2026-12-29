@@ -16,7 +16,7 @@ import { issueHref } from '@/lib/issue'
 import { projectColor, repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
 
-import { getJson, type Idea, useIdeas, useOwner } from './api'
+import { change, getJson, type Idea, useIdeas, useOwner } from './api'
 
 type NewIdea = { number: number; url: string }
 
@@ -202,7 +202,7 @@ export function IdeaForm({ repo, onSaved }: { repo: string; onSaved?: (idea: New
     setSaving(true)
     setError(null)
     try {
-      const res = await fetch(`/api/projects/${repo}/ideas`, {
+      const res = await change(`/api/projects/${repo}/ideas`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ title, body }),

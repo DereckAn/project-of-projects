@@ -1,8 +1,25 @@
-import { type QueryClient, useQuery } from '@tanstack/react-query'
+import { QueryClient, useQuery } from '@tanstack/react-query'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 
-// When the GitHub data behind each URL was fetched (from the x-synced-at header).
-// Pages are full loads, so this starts empty on every page.
+/**
+ * Everything fetched since the tab opened. A page seen before shows it at once and fetches it
+ * again in the background. Only in memory, so it's gone when the tab closes or signs out.
+ */
+export const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } })
+
+/** Whether something was changed since the page opened. */
+let changed = false
+
+/** To call when another page opens, before it shows. */
+export function pageChanged() {
+  syncedAt.clear()
+  // After a change other pages would show how it was before, so they start over.
+  if (changed) queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'session' })
+  changed = false
+}
+
+// When the GitHub data behind each URL was fetched (from the x-synced-at header), for the
+// page that is open.
 const syncedAt = new Map<string, number>()
 const listeners = new Set<() => void>()
 
@@ -57,8 +74,20 @@ export async function uploadError(res: Response): Promise<string> {
   return 'The files are too big to send online, where the limit is about 4 MB together. Use smaller ones, or the dashboard on your computer.'
 }
 
+/** `fetch` for whatever changes something, so no page shows how it was before. */
+export async function change(url: string, init: RequestInit) {
+  const page = window.location.href
+  const res = await fetch(url, init)
+  if (res.ok) {
+    changed = true
+    // Opened while it was being saved.
+    if (window.location.href !== page) queryClient.invalidateQueries()
+  }
+  return res
+}
+
 export async function send(url: string, method: 'POST' | 'PUT' | 'DELETE' | 'PATCH', body?: unknown) {
-  const res = await fetch(url, {
+  const res = await change(url, {
     method,
     headers: body ? { 'content-type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined,
