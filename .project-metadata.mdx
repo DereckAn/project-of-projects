@@ -31,7 +31,7 @@ There is no database and no extra account. Everything comes from GitHub through 
 - One place for issues, ideas and GitHub notifications across projects
 - Board with drag and drop, calendar and timeline, built from GitHub boards, milestones and releases
 - Project pages with README, activity, commit diffs, images and a progress timeline
-- Publish releases with files, and send Minecraft mods to Modrinth
+- Publish releases with files
 - Set up a new repo from a form, which opens a pull request for review
 - MCP server and skill, so Claude can answer questions about the projects and save ideas
 - Runs natively or as a container
@@ -40,7 +40,6 @@ There is no database and no extra account. Everything comes from GitHub through 
 
 - **GitHub limits:** GraphQL refuses to return about 1000 release files in one query, so releases are read through REST instead.
 - **Private images:** the browser cannot load images from private repos, so the server fetches them with the GitHub login.
-- **Publishing to two places:** GitHub and Modrinth can fail separately. Everything is checked first, and the Modrinth step can be retried alone.
 - **Logins in a container:** the login stored on the computer cannot be shared with a container, so it gets a token when it starts.
 
 ## Outcomes
