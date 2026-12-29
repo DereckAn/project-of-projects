@@ -36,7 +36,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
-use tower_http::services::{ServeDir, ServeFile};
+use tower_http::services::ServeDir;
 use tower_http::set_header::SetResponseHeaderLayer;
 
 struct AppState {
@@ -64,15 +64,13 @@ async fn main() {
     let auth = auth::Auth::from_env(&store).expect("sign-in is set up wrong");
     let state = Arc::new(AppState { store, auth });
 
-    // Run from the repo root (as `cargo run -p server` does). Unknown paths get
-    // index.html so the React app can handle its own routes.
-    let web = ServeDir::new("web/dist").fallback(ServeFile::new("web/dist/index.html"));
+    // Run from the repo root (as `cargo run -p server` does).
     if !std::path::Path::new("web/dist/index.html").exists() {
         eprintln!("warning: web/dist not found; run `npm run build` in web/");
     }
 
     let app = api(state)
-        .fallback_service(web)
+        .merge(web("web/dist"))
         .layer(SetResponseHeaderLayer::if_not_present(
             header::CONTENT_SECURITY_POLICY,
             HeaderValue::from_static(PAGE_POLICY),
@@ -90,6 +88,33 @@ async fn main() {
         .unwrap_or_else(|e| panic!("can't listen on port {port}: {e}"));
     println!("project-of-projects on http://localhost:{port}");
     axum::serve(listener, app).await.unwrap();
+}
+
+/// The built web app. Unknown paths get index.html so the React app can handle its own routes,
+/// except in /assets: a script that is gone has to be a 404, not a page.
+fn web(dist: &'static str) -> Router {
+    let files = ServeDir::new(dist)
+        .append_index_html_on_directories(false)
+        .fallback(get(move || index(dist)));
+    Router::new()
+        .nest_service("/assets", ServeDir::new(format!("{dist}/assets")))
+        .fallback_service(files)
+}
+
+/// Always sent whole, without a date or `ETag`. In the image both are the same for every
+/// version, so browsers would be told that an old page, whose scripts are gone, is current.
+async fn index(dist: &str) -> Response {
+    match tokio::fs::read(format!("{dist}/index.html")).await {
+        Ok(html) => (
+            [
+                (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+                (header::CACHE_CONTROL, "no-cache"),
+            ],
+            html,
+        )
+            .into_response(),
+        Err(_) => (StatusCode::NOT_FOUND, "the web app isn't built").into_response(),
+    }
 }
 
 /// Every API route. A route goes in `owner`, unless visitors may read it too.
@@ -983,7 +1008,38 @@ impl IntoResponse for ApiError {
 
 #[cfg(test)]
 mod tests {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode, header};
+    use pop_core::tempdir::TempDir;
+    use tower::ServiceExt;
+
     use super::image_type;
+
+    #[tokio::test]
+    async fn browsers_never_keep_an_old_page() {
+        let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+        std::fs::create_dir(dir.path().join("assets")).unwrap();
+        std::fs::write(dir.path().join("assets/new.js"), "1").unwrap();
+        std::fs::write(dir.path().join("index.html"), "page").unwrap();
+        let app = super::web(dir.path().to_str().unwrap().to_string().leak());
+        for (path, status) in [
+            ("/", StatusCode::OK),
+            ("/dashboard", StatusCode::OK),
+            ("/assets/new.js", StatusCode::OK),
+            ("/assets/old.js", StatusCode::NOT_FOUND),
+        ] {
+            let request = Request::get(path)
+                .header(header::IF_MODIFIED_SINCE, "Sat, 20 Oct 2018 01:46:40 GMT")
+                .body(Body::empty())
+                .unwrap();
+            let res = app.clone().oneshot(request).await.unwrap();
+            assert_eq!(res.status(), status, "{path}");
+            if !path.starts_with("/assets") {
+                assert!(!res.headers().contains_key(header::ETAG), "{path}");
+                assert!(!res.headers().contains_key(header::LAST_MODIFIED), "{path}");
+            }
+        }
+    }
 
     #[test]
     fn only_images() {

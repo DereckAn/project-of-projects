@@ -116,7 +116,9 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 
 The web app hides the Inbox, Settings and everything that changes something (`useOwner` in `web/src/api.ts`), but only for looks. Packages aren't shown to visitors either, as reading them takes a scope that shows private ones too.
 
-**Moving between pages.** The web app opens its own links without loading again (`App.tsx`), through the browser's Navigation API; in a browser without it they are normal page loads. What was fetched stays in memory until the tab closes, so a page seen before shows at once and is fetched again in the background. After any change (`change` in `api.ts`) the next page starts over, so nothing shows how it was before. Signing in or out loads the app again, and nothing is kept on disk, so the owner's data never reaches whoever uses the browser next.
+**Moving between pages.** The web app opens its own links without loading again (`App.tsx`), through the browser's Navigation API; in a browser without it they are normal page loads. What was fetched stays in memory until the tab closes, so a page seen before shows at once and is fetched again in the background. After any change (`change` in `api.ts`) the next page starts over, so nothing shows how it was before. Signing in or out loads the app again, and nothing is kept on disk, so the owner's data never reaches whoever uses the browser next. An error in a page shows a message with a Reload button (`CrashScreen`).
+
+**After a deploy.** `index.html` is always sent whole, without an `ETag` or date: in the image those are the same for every version, so browsers would keep an old page whose scripts are gone. A missing file in `/assets/` is a 404.
 
 **What pages and programs get.** Every answer has a Content-Security-Policy: only scripts from the server itself run, so one hidden in a README or an issue does nothing, and no other site can show the dashboard in a frame. Images from repos have a stricter one, because an SVG can hold scripts. The programs the server starts don't get its own secrets, and only `gh` and `git` get the GitHub token (`add_token` in `gh.rs`).
 
