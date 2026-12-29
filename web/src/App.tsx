@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Component, type ReactNode, useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import BoardPage from './Board'
 import CalendarPage from './Calendar'
@@ -15,6 +15,7 @@ import SettingsPage from './Settings'
 import SignInPage from './SignIn'
 import TimelinePage from './Timeline'
 import { pageChanged, useSession } from './api'
+import { Button } from './components/ui/button'
 import { useSettings } from './lib/settings'
 
 /** Pages that ask visitors to sign in. */
@@ -47,14 +48,36 @@ export default function App() {
     return () => navigation.removeEventListener('navigate', open)
   }, [])
   // A new key: every visit starts as if the page had just loaded, except for what was fetched.
-  return <Page key={visit} />
+  return (
+    <CrashScreen key={visit}>
+      <Page />
+    </CrashScreen>
+  )
+}
+
+/** Without it, an error in any component leaves only the dark background. */
+class CrashScreen extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null }
+  static getDerivedStateFromError = (error: Error) => ({ error })
+  render() {
+    if (!this.state.error) return this.props.children
+    return (
+      <main role="alert" className="flex min-h-svh flex-col items-center justify-center gap-3 p-4 text-center">
+        <h1 className="text-lg font-semibold">This page stopped working</h1>
+        <p className="max-w-md text-sm break-words text-muted-foreground">{String(this.state.error)}</p>
+        <Button onClick={() => window.location.reload()}>Reload</Button>
+      </main>
+    )
+  }
 }
 
 // ponytail: path matching by hand; switch to a router once there are more pages.
 function Page() {
   const session = useSession()
-  // Nothing until it's known, or every request of the page would fail online.
-  if (session.isPending) return null
+  // The page waits until it's known, or all its requests would fail online.
+  if (session.isPending) {
+    return <p className="flex min-h-svh items-center justify-center text-sm text-muted-foreground">Loading…</p>
+  }
   // If it can't be read, the page itself says what's wrong.
   const path = window.location.pathname
   if (session.data?.signedIn === false) {

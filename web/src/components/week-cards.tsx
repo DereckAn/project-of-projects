@@ -138,7 +138,8 @@ export function WeekCalendar({ week, entries }: { week: Date[]; entries: Entry[]
   const today = dayKey(new Date(useNow(60_000)))
   const [selected, setSelected] = useState(today)
   // The chosen day is in an earlier week when the page stays open into the next one.
-  const day = week.find((d) => dayKey(d) === selected) ?? week.find((d) => dayKey(d) === today)!
+  // At midnight `today` can be a moment ahead of `week`.
+  const day = week.find((d) => dayKey(d) === selected) ?? week.find((d) => dayKey(d) === today) ?? week[0]
   const byDay = groupEntries(entries ?? [])
   const list = byDay.get(dayKey(day)) ?? []
 
