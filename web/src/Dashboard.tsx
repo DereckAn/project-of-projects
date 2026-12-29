@@ -20,6 +20,7 @@ import { CommitChart, ProgressChart } from '@/components/dashboard-charts'
 import { FilterSelect } from '@/components/filter-select'
 import { ListCard, ProjectsTable } from '@/components/overview-cards'
 import { PersonAvatar } from '@/components/person-avatar'
+import { PullRequests } from '@/components/pull-requests'
 import { StatusIcon } from '@/components/status-icon'
 import { WeekCalendar, WeekTimeline } from '@/components/week-cards'
 import { buttonVariants } from '@/components/ui/button'
@@ -201,6 +202,7 @@ export default function Dashboard() {
               value={o && sum((p) => p.openIdeas)}
             />
           </ul>
+          <PullRequests repo={repo} className="xl:col-span-2" />
           <WeekTimeline
             week={week}
             entries={weekEntries}
