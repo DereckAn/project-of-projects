@@ -96,6 +96,7 @@ pub(crate) fn add_token(command: &mut Command, program: &str) {
         "POP_PUBLIC_TOKEN",
         "POP_STORE_TOKEN",
         "MODRINTH_TOKEN",
+        "PORTFOLIO_API_KEY",
     ] {
         command.env_remove(secret);
     }
@@ -983,6 +984,7 @@ mod tests {
         assert!(hidden("bun", "GH_TOKEN") && !hidden("gh", "GH_TOKEN"));
         for program in ["gh", "git", "bun", "curl"] {
             assert!(hidden(program, "POP_GITHUB_CLIENT_SECRET"));
+            assert!(hidden(program, "PORTFOLIO_API_KEY"));
         }
         with_token(Some("t".into()), async {
             assert!(has_token("gh") && has_token("git"));

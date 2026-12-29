@@ -26,6 +26,8 @@ pub struct Metadata {
     pub details: Option<Vec<String>>,
     /// Not in projects-cli's schema: the mod's slug, id or URL on Modrinth.
     pub modrinth: Option<String>,
+    /// `false` leaves the project out of the owner's portfolio.
+    pub portfolio: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

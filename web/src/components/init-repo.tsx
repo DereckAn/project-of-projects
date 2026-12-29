@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { FolderPlusIcon, GitPullRequestIcon, XIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 
-import { uploadError } from '@/api'
+import { uploadError, useConnection } from '@/api'
 import { Notice } from '@/components/app-shell'
 import { DropZone } from '@/components/drop-zone'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -27,7 +27,7 @@ const FEATURED: Option[] = [
 ]
 
 /** For a repo without metadata: opens the form, or links to the pull request that adds it. */
-export function InitRepo({ repo, pr }: { repo: string; pr: string | null }) {
+export function InitRepo({ repo, pr, isPrivate }: { repo: string; pr: string | null; isPrivate: boolean }) {
   const [open, setOpen] = useState(false)
   if (pr) {
     return (
@@ -47,13 +47,24 @@ export function InitRepo({ repo, pr }: { repo: string; pr: string | null }) {
       <Button size="sm" variant="outline" onClick={() => setOpen(true)} aria-label={`Initialize ${repoName(repo)}`}>
         <FolderPlusIcon /> Initialize
       </Button>
-      <InitDialog repo={repo} open={open} setOpen={setOpen} />
+      <InitDialog repo={repo} isPrivate={isPrivate} open={open} setOpen={setOpen} />
     </>
   )
 }
 
-function InitDialog({ repo, open, setOpen }: { repo: string; open: boolean; setOpen: (open: boolean) => void }) {
+function InitDialog({
+  repo,
+  isPrivate,
+  open,
+  setOpen,
+}: {
+  repo: string
+  isPrivate: boolean
+  open: boolean
+  setOpen: (open: boolean) => void
+}) {
   const queryClient = useQueryClient()
+  const portfolioKeys = useConnection().data?.portfolioKeys
   const [type, setType] = useState('small')
   const [cover, setCover] = useState<File[]>([])
   const [gallery, setGallery] = useState<File[]>([])
@@ -75,6 +86,8 @@ function InitDialog({ repo, open, setOpen }: { repo: string; open: boolean; setO
       demo: text('demo'),
       age: text('age'),
       videos: list('videos'),
+      // Only written to leave it out. The portfolio never shows private repos.
+      portfolio: isPrivate || form.has('portfolio') ? undefined : false,
       ...(type === 'featured' && {
         industry: text('industry'),
         timeline: text('timeline'),
@@ -165,6 +178,19 @@ function InitDialog({ repo, open, setOpen }: { repo: string; open: boolean; setO
             </div>
           </details>
           <p className="text-xs text-muted-foreground">Separate several values with commas.</p>
+          {!isPrivate && (
+            <div>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" name="portfolio" defaultChecked className="size-4 accent-primary" />
+                Show in the portfolio
+              </label>
+              <p className="mt-0.5 pl-6 text-xs text-muted-foreground">
+                {portfolioKeys === false
+                  ? "It waits for the portfolio's next update, because the server has no portfolio keys."
+                  : 'It shows up there by itself once the pull request is merged.'}
+              </p>
+            </div>
+          )}
           {error && (
             <div role="alert">
               <Notice tone="error">{error}</Notice>

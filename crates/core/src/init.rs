@@ -10,6 +10,7 @@ use tokio::process::Command;
 
 use crate::gh;
 use crate::meta::Metadata;
+use crate::portfolio;
 use crate::tempdir::TempDir;
 
 /// The pull request's branch. The catalog finds the open pull request by this name.
@@ -17,7 +18,7 @@ pub const BRANCH: &str = "da-proj-init";
 
 /// A fixed commit, so a change there can't alter what gets pushed to a repo unnoticed.
 // ponytail: from GitHub until da-proj 1.2.0 is on npm, then `da-proj@1.2.0`.
-const CLI: &str = "github:DereckAn/projects-cli#fac57de534d14e4c9f6169dfa35e5082b06685a3";
+const CLI: &str = "github:DereckAn/projects-cli#10740d140eaadd888da2b6462e268eb10f7c9528";
 
 const PR_BODY: &str = "\
 Adds the project metadata with [da-proj](https://github.com/DereckAn/projects-cli). \
@@ -25,12 +26,22 @@ After merging, the repo can be selected in project-of-projects.
 
 - Write the description in `.project-metadata.mdx`; it still has placeholders.
 - Put the images in `proj-images/`.
-- `sync-portfolio.yml` needs the secrets `PORTFOLIO_API_URL` and `PORTFOLIO_API_KEY`. \
+";
+const CONNECTED: &str = "\
+- Once merged, the project shows up in the portfolio by itself. `sync-portfolio.yml` tells it \
+about every change.
+";
+const LEFT_OUT: &str = "\
+- `portfolio: false` in `.project-metadata.mdx` leaves the project out of the portfolio.
+";
+const NOT_CONNECTED: &str = "\
+- In a public repo, `sync-portfolio.yml` needs the secrets `PORTFOLIO_API_URL` and `PORTFOLIO_API_KEY`. \
 Set them with `bunx da-proj --secrets`, or delete the workflow if you don't use it.
 ";
 
-/// What happens on the way to the pull request, in order.
-pub const STEPS: [&str; 4] = [
+/// What happens on the way to the pull request, in order. The first one can be skipped.
+pub const STEPS: [&str; 5] = [
+    "Connecting the portfolio",
     "Cloning the repo",
     "Adding the metadata",
     "Pushing the branch",
@@ -48,6 +59,14 @@ pub async fn open_pr(
     on_step: impl Fn(usize),
 ) -> Result<String, String> {
     let repo = gh::parse_repo(repo)?;
+    let left_out = answers.portfolio == Some(false);
+    let connected = if left_out || !portfolio::has_keys() {
+        false
+    } else {
+        // Before the pull request, so the secrets are there however soon it's merged.
+        on_step(0);
+        portfolio::connect(repo).await?
+    };
     let here = Path::new(".");
     let open = "[.[] | select(.isCrossRepository | not) | .url][0] // empty";
     #[rustfmt::skip]
@@ -67,7 +86,7 @@ pub async fn open_pr(
     std::fs::write(&answers_file, json).map_err(io)?;
     let dir = temp.path().join("repo");
 
-    on_step(0);
+    on_step(1);
     #[rustfmt::skip]
     run("gh", [
         OsStr::new("repo"), "clone".as_ref(), repo.as_ref(), dir.as_ref(),
@@ -81,7 +100,7 @@ pub async fn open_pr(
         return Err(format!("{repo} is empty. Push a first commit to it"));
     }
 
-    on_step(1);
+    on_step(2);
     // `bun x` is bunx; the container has only `bun`.
     let cli = ["x", CLI, "--init", "--yes", "--from"].map(OsStr::new);
     run("bun", cli.into_iter().chain([answers_file.as_ref()]), &dir).await?;
@@ -111,18 +130,24 @@ pub async fn open_pr(
         "-c", &name, "-c", &email, "-c", "commit.gpgsign=false",
         "commit", "--quiet", "-m", "chore: add project metadata",
     ], &dir).await?;
-    on_step(2);
+    on_step(3);
     // Forced, because a failed attempt or a closed pull request can leave the branch behind.
     #[rustfmt::skip]
     run("git", [
         "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
         "push", "--quiet", "--force", "origin", &format!("HEAD:refs/heads/{BRANCH}"),
     ], &dir).await?;
-    on_step(3);
+    on_step(4);
+    let body = match (connected, left_out) {
+        (true, _) => CONNECTED,
+        (_, true) => LEFT_OUT,
+        _ => NOT_CONNECTED,
+    };
+    let body = format!("{PR_BODY}{body}");
     #[rustfmt::skip]
     let url = run("gh", [
         "pr", "create", "--repo", repo, "--head", BRANCH,
-        "--title", "chore: add project metadata", "--body", PR_BODY,
+        "--title", "chore: add project metadata", "--body", &body,
     ], &dir).await?;
     gh::clear_cache();
     Ok(url)

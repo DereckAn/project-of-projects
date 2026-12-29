@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { CheckCircleIcon, SignOutIcon } from '@phosphor-icons/react'
 import { useId } from 'react'
 
@@ -11,7 +11,7 @@ import { formatDate } from '@/lib/calendar'
 import { PAGES } from '@/lib/pages'
 import { changeSettings, type Settings, systemReducesMotion, useSettings } from '@/lib/settings'
 
-import { getJson, send, useMe, useSession } from './api'
+import { type ConnectionInfo, send, useConnection, useMe, useSession } from './api'
 
 /** /settings: how the dashboard looks and behaves in this browser, and its connection to GitHub. */
 export default function SettingsPage() {
@@ -168,19 +168,6 @@ function SelectRow({
   )
 }
 
-// Matches what `connection` in crates/server sends.
-type ConnectionInfo = {
-  /** Null when they can't be read; `error` says why, unless the token just doesn't list them. */
-  missingScopes: { scope: string; why: string }[] | null
-  error: string | null
-  signIn: boolean
-  tokenFromEnv: boolean
-  modrinthToken: boolean
-  /** The path of projects.toml, or the GitHub repo it's in. */
-  store: string
-  cloneDir: string | null
-}
-
 function Connection() {
   const me = useMe()
   const session = useSession()
@@ -188,10 +175,7 @@ function Connection() {
     mutationFn: () => send('/api/auth/sign-out', 'POST'),
     onSuccess: () => window.location.assign('/sign-in'),
   })
-  const connection = useQuery({
-    queryKey: ['connection'],
-    queryFn: () => getJson<ConnectionInfo>('/api/connection'),
-  })
+  const connection = useConnection()
   const c = connection.data
 
   return (
@@ -235,6 +219,16 @@ function Connection() {
             ) : (
               <p className="text-muted-foreground">
                 Not set. Start the server with <Code>MODRINTH_TOKEN</Code> to add it.
+              </p>
+            )}
+          </Row>
+          <Row label="Portfolio" help="Lets projects show up there by themselves.">
+            {c.portfolioKeys ? (
+              <Good>Set</Good>
+            ) : (
+              <p className="text-muted-foreground">
+                Not set. Start the server with <Code>PORTFOLIO_API_URL</Code> and <Code>PORTFOLIO_API_KEY</Code> to add
+                it.
               </p>
             )}
           </Row>

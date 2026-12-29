@@ -83,7 +83,7 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 
 **Timeline (`/timeline`).** `GET /api/timeline` → one bar per selected project with its share of closed issues, on an axis that scrolls sideways, by week, month or quarter. Weeks start on the day set in Settings; the quarter view numbers each with the ISO week most of its days are in. A project expands into its issues. GitHub issues have no start or due date, so a bar runs from the day the issue was opened to the day it closed; an open one ends at its milestone's due date, or today (dashed) without one. Milestones and releases are markers on the project's bar: a milestone sits on the day it closed, else its due date, else today. Statuses are read as on the Board.
 
-**Settings (`/settings`).** Compact rows, reduced motion, start page, first day of the week and date format, kept in the browser's `localStorage` by `web/src/lib/settings.ts`. A change applies at once, also in other open tabs: `App` reads the settings, so the whole page is drawn again. Compact rows and reduced motion are attributes on `<html>`, which the `compact:` Tailwind variant and one rule in `index.css` read. The system's own reduced-motion preference always counts. Dates go through the `format…` helpers in `web/src/lib/calendar.ts`. `GET /api/connection` fills the read-only Connection card: permissions the login lacks with the command that adds them, whether there is a Modrinth token (never the token), and the folders in use.
+**Settings (`/settings`).** Compact rows, reduced motion, start page, first day of the week and date format, kept in the browser's `localStorage` by `web/src/lib/settings.ts`. A change applies at once, also in other open tabs: `App` reads the settings, so the whole page is drawn again. Compact rows and reduced motion are attributes on `<html>`, which the `compact:` Tailwind variant and one rule in `index.css` read. The system's own reduced-motion preference always counts. Dates go through the `format…` helpers in `web/src/lib/calendar.ts`. `GET /api/connection` fills the read-only Connection card: permissions the login lacks with the command that adds them, whether there is a Modrinth token and the portfolio's keys (never their values), and the folders in use.
 
 **Issue (`/projects/{owner}/{repo}/issues/{n}`).** One issue: body, sub-issues with their status and progress, activity, a properties panel, a comment box, and close / reopen. Statuses are read as on the Board, with the issue's own board also for sub-issues in other repos. Status, assignees, labels and milestone can be changed in the panel: a change shows at once and goes back if GitHub refuses it. Labels and assignees are sent one at a time, not as a whole list, so an outdated page can't undo what changed elsewhere. A new sub-issue goes on its parent's milestone and boards. Bodies are HTML that GitHub already sanitized. Previous / next follow the list the issue was opened from, kept in the tab's `sessionStorage`.
 
@@ -94,6 +94,8 @@ One GraphQL query per repo reads `object(expression: "HEAD:.project-metadata.mdx
 **Select.** Click Select → server re-checks the metadata → appends to `projects.toml`. Not initialized → refused with the command to run.
 
 **Initialize a new repo.** The card's Initialize button opens a form with projects-cli's questions → `POST /api/projects/{o}/{r}/init`. The server makes a shallow clone in `POP_CLONE_DIR`, runs `da-proj --init --yes --from <json>` there with `bun x`, adds the images dropped in the form to `proj-images/` (the cover as `cover.<ext>`), pushes the branch `da-proj-init` and opens a PR with `gh pr create`; the clone is deleted afterwards. A PR, not a direct push, so nothing lands on `main` unreviewed. The catalog query looks for an open PR from that branch (forks are ignored) and links to it until it merges, so there is no state to keep. The branch is force-pushed, because a failed attempt can leave it behind; with a PR already open nothing is pushed. The answer streams one line of JSON per step, which the form shows as progress. The work goes on when the page is closed or a phone loses its connection; the catalog query finds the pull request later. Online it runs the same way, with the owner's token for `gh` and `git` but not for projects-cli, and images up to about 4 MB together (Vercel's limit). projects-cli is pinned to a commit on GitHub until 1.2.0 is on npm.
+
+**Connect to the portfolio.** The owner's portfolio only reads GitHub again when a repo tells it to, through the `sync-portfolio.yml` workflow that projects-cli adds. That workflow needs the portfolio's address and key as repo secrets. With `PORTFOLIO_API_URL` and `PORTFOLIO_API_KEY` set, Initialize saves them (`gh secret set`, the value on stdin) before opening the pull request, so the merge is already the first update. The plug button in the catalog does the same for a repo that is already initialized. Private repos are skipped, as the portfolio never shows them. Unticking "Show in the portfolio" writes `portfolio: false` in the metadata, which the portfolio obeys; leaving out the secrets wouldn't be enough, because an update from any repo makes it read all of them. The workflow fails when the portfolio answers anything but 200.
 
 **Releases and packages.** `GET /api/projects/{o}/{r}/releases` → releases through REST, because GraphQL refuses about 1000 files in one query. Packages can only be listed per owner and per type, so `releases.rs` lists the owner's container, npm, Maven, NuGet and RubyGems packages (cached) and keeps those linked to the repo. Without the `read:packages` scope the releases still load, and the response says how to add it. The project page's Releases tab lists the versions with download links, and each package with its install command (Maven links to GitHub instead). Catalog cards and rows show the latest version, its downloads and the package types.
 
@@ -144,7 +146,7 @@ Private repos can't use raw GitHub URLs from the browser, so the server fetches 
 
 ```
 Cargo.toml              # workspace
-crates/core/src/{lib,gh,meta,store,activity,overview,ideas,issues,pulls,notifications,project,events,board,calendar,timeline,releases,modrinth,oauth}.rs   # package `pop-core` ("core" would shadow Rust's built-in crate)
+crates/core/src/{lib,gh,meta,store,activity,overview,ideas,issues,pulls,notifications,project,events,board,calendar,timeline,releases,modrinth,portfolio,oauth}.rs   # package `pop-core` ("core" would shadow Rust's built-in crate)
 crates/server/src/{main,auth}.rs
 crates/mcp/src/main.rs
 web/                    # Vite app (bun); `bun run build` → web/dist, served by the server
@@ -176,11 +178,12 @@ pinned = true           # optional, shows first
 | `GET /api/session` | Whether this server has a sign-in, whether the browser is signed in, and whether visitors can look around |
 | `GET /api/auth/sign-in`, `GET /api/auth/callback` | Go to GitHub and come back signed in, or to `/sign-in?error=` |
 | `POST /api/auth/sign-out` | Ends the session and revokes its token |
-| `GET /api/connection` | Scopes the `gh` login lacks, read from GitHub's `X-OAuth-Scopes` header (null when the token doesn't list them, or with an `error`), whether the token comes from the environment, whether a Modrinth token is set, where the selection is kept, and the clone folder |
+| `GET /api/connection` | Scopes the `gh` login lacks, read from GitHub's `X-OAuth-Scopes` header (null when the token doesn't list them, or with an `error`), whether the token comes from the environment, whether a Modrinth token and the portfolio's keys are set, where the selection is kept, and the clone folder |
 | `POST /api/refresh` | Clears the GitHub cache (the Refresh button); responses built from GitHub data carry `x-synced-at` (Unix seconds of the oldest data used) |
 | `GET /api/projects` | Selected projects with summary stats |
 | `POST /api/projects` `{repo}` | Select (400 if not initialized) |
 | `POST /api/projects/{owner}/{repo}/init` (multipart: `answers` with the metadata as JSON, `cover`, `gallery` files; 50 MB together) | Opens the pull request that initializes the repo (400 if already initialized). Streams JSON lines: `{step, of, text}` as each step starts, then `{url}` or `{error}` |
+| `POST /api/projects/{owner}/{repo}/portfolio` | Saves the portfolio's keys as secrets of an initialized repo (400 if it's private, left out, not initialized, or the server has no keys) |
 | `DELETE /api/projects/{owner}/{repo}` | Unselect |
 | `PATCH /api/projects/{owner}/{repo}` `{pinned}` | Pin or unpin a selected project (pinned ones list first) |
 | `GET /api/projects/{owner}/{repo}` | Commits, issues, PRs, releases, metadata, images |
@@ -237,6 +240,7 @@ Served over stdio by `crates/mcp`, from the same `projects.toml` and `gh` login 
 | `POP_PUBLIC_TOKEN` | unset | Lets visitors in, to read public projects. A classic GitHub token of the owner with only the `read:project` scope; the server refuses any other |
 | `POP_STORE_TOKEN` | unset | Reads `POP_STORE_REPO` for visitors, who can't. A fine-grained token with read-only access to the contents of that repo alone. Needed when both of those are set |
 | `MODRINTH_TOKEN` | unset | Modrinth token with the `VERSION_CREATE` scope; only for publishing mod versions there |
+| `PORTFOLIO_API_URL`, `PORTFOLIO_API_KEY` | unset | The portfolio's address, without a path and exactly the one it doesn't redirect, and its key. Saved as secrets in the repos connected to it |
 | `GH_TOKEN` | unset | Used by `gh` inside the container; set from the host with `gh auth token` |
 
 Requires `gh auth status` with the `repo`, `read:org` and `project` scopes, plus `read:packages` to see packages (`gh auth refresh -s read:packages`) and, when `gh` uses HTTPS (always in the container), `workflow` to initialize repos (`gh auth refresh -s workflow`). Initializing also needs `bun`.
@@ -265,7 +269,7 @@ Then open `http://localhost:4321`. The host's `gh` login can't be mounted (macOS
 - Every push to `main` builds a new version. Vercel's Deployment Checks hold it until the `rust` and `web` jobs of `ci.yml` pass, and only then does it get the address. Other branches aren't deployed (`vercel.json`), so the secrets are only ever used by code from `main`. GitHub holds no Vercel token.
 - A firewall rule on the project allows each IP address 500 requests to `/api/` every 10 minutes, the owner included. It is the only rate limit rule the free plan has, and it is not in the code: `vercel firewall rules list` shows it.
 - To go back to an earlier version: `vercel rollback`, or Instant Rollback on the project's page.
-- Its variables, for Production only: `POP_OWNER`, `POP_GITHUB_CLIENT_ID`, `POP_GITHUB_CLIENT_SECRET`, `POP_PUBLIC_TOKEN`, `POP_STORE_REPO`, `POP_STORE_TOKEN`, and `PORT=4321`, which tells Vercel where the server listens. Never `GH_TOKEN`: requests bring their own token. Without a sign-in the server doesn't start there.
+- Its variables, for Production only: `POP_OWNER`, `POP_GITHUB_CLIENT_ID`, `POP_GITHUB_CLIENT_SECRET`, `POP_PUBLIC_TOKEN`, `POP_STORE_REPO`, `POP_STORE_TOKEN`, `PORTFOLIO_API_URL`, `PORTFOLIO_API_KEY`, and `PORT=4321`, which tells Vercel where the server listens. Never `GH_TOKEN`: requests bring their own token. Without a sign-in the server doesn't start there.
 - A changed variable needs a new deployment. A new client secret signs everyone out.
 
 What it can and can't do there:
@@ -311,6 +315,7 @@ Suggested order: M0 → M1 → M2 → M3 → M7 → M6 → M5 → M4 → M8 → 
 
 | Date | Decision | Why | Issue |
 |---|---|---|---|
+| 2026-12-28 | A project is left out of the portfolio with `portfolio: false` in its metadata, not by leaving out the secrets | An update from any repo makes the portfolio read all of them, so a repo without secrets shows up anyway | #142 |
 | 2026-12-28 | Online, requests are also limited by a rule in Vercel's firewall | The server's own limit counts per instance, and 260 quick requests went through ten of them without reaching it | #141 |
 | 2026-12-28 | Vercel builds `main` itself through its GitHub connection, and waits for CI with Deployment Checks, instead of a deploy job in GitHub Actions | A job would need a Vercel token in GitHub, and that token can change every project of the account | #141 |
 | 2026-12-27 | Visitors are read with their own token, limited to public data, instead of filtering what the owner's can see. The selection has a third token | If a filter is ever missed, there is nothing private to leak. The selection names private repos, so the visitors' token must not reach it | #139 |
