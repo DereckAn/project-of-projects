@@ -16,9 +16,8 @@ use crate::tempdir::TempDir;
 /// The pull request's branch. The catalog finds the open pull request by this name.
 pub const BRANCH: &str = "da-proj-init";
 
-/// A fixed commit, so a change there can't alter what gets pushed to a repo unnoticed.
-// ponytail: from GitHub until da-proj 1.2.0 is on npm, then `da-proj@1.2.0`.
-const CLI: &str = "github:DereckAn/projects-cli#10740d140eaadd888da2b6462e268eb10f7c9528";
+/// A fixed version, so a change there can't alter what gets pushed to a repo unnoticed.
+const CLI: &str = "da-proj@1.2.0";
 
 const PR_BODY: &str = "\
 Adds the project metadata with [da-proj](https://github.com/DereckAn/projects-cli). \
