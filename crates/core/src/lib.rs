@@ -13,6 +13,7 @@ pub mod modrinth;
 pub mod notifications;
 pub mod oauth;
 pub mod overview;
+pub mod portfolio;
 pub mod project;
 pub mod pulls;
 pub mod releases;

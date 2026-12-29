@@ -63,10 +63,17 @@ jobs:
           # En una variable, no pegado en el comando: un apóstrofo lo rompería
           METADATA: ${{ steps.metadata.outputs.data }}
         run: |
-          curl -X POST "$PORTFOLIO_API_URL/api/revalidate" \
+          # --fail no ve las redirecciones, por eso se mira el código; --retry cubre los 5xx
+          answer=$(curl -sS --retry 3 -w '\n%{http_code}' -X POST "$PORTFOLIO_API_URL/api/revalidate" \
             -H "Content-Type: application/json" \
             -H "Authorization: Bearer $PORTFOLIO_API_KEY" \
-            -d "$METADATA"
+            -d "$METADATA")
+          echo "$answer"
+          code=$(echo "$answer" | tail -n 1)
+          if [ "$code" != 200 ]; then
+            echo "::error::The portfolio refused the sync (HTTP $code). Check PORTFOLIO_API_URL and PORTFOLIO_API_KEY."
+            exit 1
+          fi
       
       - name: Create deployment badge
         if: env.HAS_SECRETS == 'true'

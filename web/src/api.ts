@@ -123,6 +123,29 @@ export function useMe() {
   })
 }
 
+// Matches what `connection` in crates/server sends.
+export type ConnectionInfo = {
+  /** Null when they can't be read; `error` says why, unless the token just doesn't list them. */
+  missingScopes: { scope: string; why: string }[] | null
+  error: string | null
+  signIn: boolean
+  tokenFromEnv: boolean
+  modrinthToken: boolean
+  portfolioKeys: boolean
+  /** The path of projects.toml, or the GitHub repo it's in. */
+  store: string
+  cloneDir: string | null
+}
+
+/** What the server is connected to; nothing for visitors. */
+export function useConnection() {
+  return useQuery({
+    queryKey: ['connection'],
+    queryFn: () => getJson<ConnectionInfo>('/api/connection'),
+    enabled: useOwner(),
+  })
+}
+
 // Matches notifications::Notification in crates/core.
 export type Notification = {
   id: string
