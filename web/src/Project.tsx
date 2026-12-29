@@ -175,7 +175,7 @@ function Body({ a }: { a: Activity }) {
         </div>
       </header>
 
-      <Tabs defaultValue={new URLSearchParams(window.location.search).get('tab') ?? 'overview'} className="rounded-2xl bg-panel p-1 ring-1 ring-border">
+      <Tabs defaultValue={new URLSearchParams(window.location.search).get('tab') ?? 'overview'} className="rounded-2xl bg-panel p-1 ring-1 ring-border [&_[role=tabpanel]]:p-2 sm:[&_[role=tabpanel]]:px-4 sm:[&_[role=tabpanel]]:pb-4">
         <div className="overflow-x-auto">
           <TabsList variant="line" aria-label="Project activity" className="mb-1 px-2">
             {tabs.map(([value, label, count]) => (
@@ -450,5 +450,5 @@ function Stat({ add, del }: { add: number; del: number }) {
 }
 
 function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="py-6 text-sm text-muted-foreground">{children}</p>
+  return <p className="py-2 text-sm text-muted-foreground">{children}</p>
 }

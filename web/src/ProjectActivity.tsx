@@ -56,7 +56,7 @@ export function ProjectActivity({ repo }: { repo: string }) {
   }
   if (events.isError) return <Notice tone="error">{events.error.message}</Notice>
   if (events.data.length === 0) {
-    return <p className="px-2 py-3 text-sm text-muted-foreground">No recent activity on GitHub.</p>
+    return <p className="py-2 text-sm text-muted-foreground">No recent activity on GitHub.</p>
   }
 
   return (
