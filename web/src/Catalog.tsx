@@ -20,6 +20,7 @@ import { useState } from 'react'
 
 import { AppShell, Notice, PageHeader, ProjectChip, RefreshButton } from '@/components/app-shell'
 import { InitRepo } from '@/components/init-repo'
+import { RepoCover } from '@/components/repo-cover'
 import { Badge, badgeVariants } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
@@ -61,13 +62,6 @@ const FILTERS: [Filter, string][] = [
   ['selected', 'Selected'],
   ['uninitialized', 'Not initialized'],
 ]
-
-// Through the server's image proxy, so private repos' covers load too.
-function coverUrl(repo: Repo): string | null {
-  if (!repo.cover) return null
-  return `/api/img/${repo.nameWithOwner}/${repo.cover.replace(/^\//, '')}`
-}
-
 
 const icon = (Icon: React.ComponentType<{ className?: string }>, color: string) => (
   <Icon className={cn('size-4', color)} />
@@ -522,26 +516,12 @@ function RepoRow({ repo, selected, pinned }: { repo: Repo; selected: boolean; pi
 function RepoCard({ repo, selected, pinned }: { repo: Repo; selected: boolean; pinned: boolean }) {
   const toggle = useToggle(repo, selected)
   const owner = useOwner()
-  const [coverFailed, setCoverFailed] = useState(false)
-  const cover = coverFailed ? null : coverUrl(repo)
 
   return (
     <li>
       <Card className={cn('h-full gap-0 overflow-hidden py-0', selected && 'ring-2 ring-primary')}>
         <div className="aspect-video bg-muted">
-          {cover ? (
-            <img
-              src={cover}
-              alt=""
-              loading="lazy"
-              onError={() => setCoverFailed(true)}
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <div className="flex h-full items-center justify-center">
-              <ProjectChip repo={repo.nameWithOwner} className="size-12 text-sm" />
-            </div>
-          )}
+          <RepoCover repo={repo.nameWithOwner} cover={repo.cover} />
         </div>
         <CardContent className="flex flex-1 flex-col gap-2 py-4">
           <div className="flex items-start justify-between gap-2">

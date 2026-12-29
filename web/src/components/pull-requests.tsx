@@ -1,8 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { GitMergeIcon, GitPullRequestIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 
-import { getJson, send, useNow, useOwner } from '@/api'
+import { send, useNow, useOwner } from '@/api'
 import { ProjectChip } from '@/components/app-shell'
 import { DashboardCard } from '@/components/dashboard-card'
 import { Button } from '@/components/ui/button'
@@ -10,22 +10,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { formatDateTime } from '@/lib/calendar'
 import { pullHref } from '@/lib/issue'
 import { repoName } from '@/lib/project'
+import { type OpenPull, usePulls } from '@/lib/pulls'
 import { cn, timeAgo } from '@/lib/utils'
-
-// Matches pulls::OpenPull in crates/core.
-type OpenPull = {
-  repo: string
-  number: number
-  title: string
-  updatedAt: string
-  author: string | null
-  isDraft: boolean
-  /** The commit to merge, so nothing pushed since is merged unseen. */
-  sha: string
-  mergeState: string
-  checks: string | null
-  method: string
-}
 
 const CHECKS: Record<string, [string, string]> = {
   SUCCESS: ['Checks passed', 'text-emerald-400'],
@@ -45,7 +31,7 @@ function blocked(p: OpenPull): string | null {
 
 /** Every open pull request of the selected projects, or of `repo`, to merge from here. */
 export function PullRequests({ repo, className }: { repo: string; className?: string }) {
-  const pulls = useQuery({ queryKey: ['pulls'], queryFn: () => getJson<OpenPull[]>('/api/pulls') })
+  const pulls = usePulls()
   const shown = pulls.data?.filter((p) => !repo || p.repo === repo)
   return (
     <DashboardCard title="Pull requests" description={shown && `${shown.length} open`} className={className}>
@@ -62,7 +48,8 @@ export function PullRequests({ repo, className }: { repo: string; className?: st
   )
 }
 
-function PullRow({ pull: p }: { pull: OpenPull }) {
+/** One to merge. `inProject` leaves out the project, where it's already clear. */
+export function PullRow({ pull: p, inProject }: { pull: OpenPull; inProject?: boolean }) {
   const queryClient = useQueryClient()
   const now = useNow(60_000)
   const owner = useOwner()
@@ -79,19 +66,24 @@ function PullRow({ pull: p }: { pull: OpenPull }) {
 
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 text-sm compact:py-1.5">
-      <ProjectChip repo={p.repo} />
+      {!inProject && <ProjectChip repo={p.repo} />}
       <div className="min-w-0 flex-1">
         <a href={pullHref(p.repo, p.number)} title={p.title} className="block truncate font-medium hover:underline">
           {p.title}
         </a>
         <p className="truncate text-xs text-muted-foreground">
-          {repoName(p.repo)} #{p.number} · {p.author ?? 'unknown'} ·{' '}
+          {!inProject && repoName(p.repo)} #{p.number} · {p.author ?? 'unknown'} ·{' '}
           <time dateTime={p.updatedAt} title={formatDateTime(p.updatedAt)}>
             {timeAgo(new Date(p.updatedAt).getTime(), now)}
           </time>
         </p>
       </div>
-      <span className="flex shrink-0 flex-col items-end text-xs max-sm:order-1 max-sm:w-full max-sm:flex-row max-sm:gap-3 max-sm:pl-11">
+      <span
+        className={cn(
+          'flex shrink-0 flex-col items-end text-xs max-sm:order-1 max-sm:w-full max-sm:flex-row max-sm:gap-3',
+          !inProject && 'max-sm:pl-11',
+        )}
+      >
         <span className={color}>{checks}</span>
         {reason && <span className="text-amber-400">{reason}</span>}
       </span>
