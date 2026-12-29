@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 
 use crate::activity::Person;
 use crate::gh::{self, GhError};
-use crate::ideas;
+use crate::{ideas, meta};
 
 /// How many activity entries to return, and to ask each repo for.
 const RECENT: usize = 15;
@@ -44,6 +44,8 @@ pub struct Numbers {
 pub struct ProjectNumbers {
     /// `owner/name`.
     pub repo: String,
+    /// As in [`gh::Repo::cover`].
+    pub cover: Option<String>,
     /// Checks on the default branch's last commit, as in [`gh::Repo::ci`].
     pub ci: Option<String>,
     #[serde(flatten)]
@@ -93,7 +95,8 @@ pub async fn overview(repos: &[String]) -> Result<Overview, GhError> {
         .map(|i| format!("w{i}: history(since: $s{i}, until: $u{i}) {{ totalCount }} "))
         .collect();
     let fields = format!(
-        "issues(states: OPEN) {{ totalCount }} \
+        "metadata: object(expression: \"HEAD:.project-metadata.mdx\") {{ ... on Blob {{ text }} }} \
+         issues(states: OPEN) {{ totalCount }} \
          closed: issues(states: CLOSED) {{ totalCount }} \
          ideas: issues(labels: [\"{}\"], states: OPEN) {{ totalCount }} \
          pullRequests(states: OPEN) {{ totalCount }} \
@@ -169,6 +172,9 @@ fn build(repos: &[String], raw: Vec<Repository>, weeks: Vec<String>) -> Overview
             .collect();
         out.projects.push(ProjectNumbers {
             repo: repo.clone(),
+            cover: meta::parse(r.metadata.and_then(|b| b.text).as_deref())
+                .ok()
+                .and_then(|m| m.images.cover),
             ci,
             numbers,
             commits_by_week,
@@ -202,6 +208,7 @@ fn newest_first(events: &mut [Event]) {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Repository {
+    metadata: Option<Blob>,
     issues: Count,
     closed: Count,
     ideas: Count,
@@ -209,6 +216,12 @@ struct Repository {
     default_branch_ref: Option<BranchRef>,
     recent_issues: Nodes<Item>,
     recent_prs: Nodes<Item>,
+}
+
+#[derive(Deserialize)]
+struct Blob {
+    /// Null for binary files.
+    text: Option<String>,
 }
 
 #[derive(Deserialize)]
