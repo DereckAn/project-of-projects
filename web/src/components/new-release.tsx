@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { getJson, uploadError } from '@/api'
+import { change, getJson, uploadError } from '@/api'
 import { repoName } from '@/lib/project'
 import { fileSize, mergeFiles, splitList } from '@/lib/utils'
 
@@ -93,7 +93,7 @@ export function NewReleaseDialog({
     }
     for (const f of onGitHub ? [chosenFile] : files) form.append('files', f)
     try {
-      const res = await fetch(`/api/projects/${repo}/releases`, { method: 'POST', body: form })
+      const res = await change(`/api/projects/${repo}/releases`, { method: 'POST', body: form })
       if (!res.ok) throw new Error(await uploadError(res))
       const { modrinthError } = await res.json()
       onPublished(!modrinthError)

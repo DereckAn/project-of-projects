@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { getJson, send } from '@/api'
+import { change, getJson, send } from '@/api'
 import { issueHref } from '@/lib/issue'
 import { repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
@@ -55,7 +55,7 @@ export function NewIssueDialog({
     setSaving(true)
     setError(null)
     try {
-      const res = await fetch(`/api/projects/${repo}/issues`, {
+      const res = await change(`/api/projects/${repo}/issues`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ title, body, labels: chosen }),
