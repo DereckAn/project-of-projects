@@ -65,6 +65,15 @@ The online dashboard has its own list of projects. To use the same one on your c
 
 The New release form then offers to send the `.jar` to Modrinth too.
 
+## Show projects in the portfolio
+
+Start the dashboard with `PORTFOLIO_API_URL` (`https://dereckan.com`) and `PORTFOLIO_API_KEY` (the same key the portfolio has). Then:
+
+- **Initialize** saves them as secrets in the new repo. Once its pull request is merged, the project shows up in the portfolio by itself. Untick **Show in the portfolio** to leave it out.
+- The plug button next to an initialized repo saves them there too.
+
+Private repos are never connected. To take out a project later, add `portfolio: false` to the front matter of its `.project-metadata.mdx`.
+
 ## MCP server for Claude Code
 
 Lets Claude list your selected projects, read their activity and add ideas. Run one of these in this folder.

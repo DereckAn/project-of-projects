@@ -9,6 +9,8 @@ import {
   LockIcon,
   MagnifyingGlassIcon,
   PackageIcon,
+  PlugsConnectedIcon,
+  PlugsIcon,
   CircleIcon,
   SquaresFourIcon,
   StarIcon,
@@ -27,7 +29,7 @@ import { formatDate } from '@/lib/calendar'
 import { repoName } from '@/lib/project'
 import { cn } from '@/lib/utils'
 
-import { getJson, send, useOwner } from './api'
+import { getJson, send, useConnection, useOwner } from './api'
 
 // Matches gh::Repo in crates/core.
 type Repo = {
@@ -327,6 +329,37 @@ function PinButton({ repo, pinned }: { repo: string; pinned: boolean }) {
   )
 }
 
+/** Saves the portfolio's keys in the repo, so its changes show up there by themselves. */
+function PortfolioButton({ repo }: { repo: string }) {
+  const keys = useConnection().data?.portfolioKeys
+  const connect = useMutation({ mutationFn: () => send(`/api/projects/${repo}/portfolio`, 'POST') })
+  if (!keys) return null
+  const done = connect.isSuccess
+  return (
+    <>
+      <Button
+        size="icon-xs"
+        variant="ghost"
+        aria-label={`${done ? 'Connected' : 'Connect'} ${repoName(repo)} to the portfolio`}
+        title={done ? 'Connected to the portfolio' : 'Connect to the portfolio, so its changes show up there'}
+        disabled={connect.isPending || done}
+        onClick={() => connect.mutate()}
+      >
+        {done ? (
+          <PlugsConnectedIcon weight="fill" className="text-emerald-400" />
+        ) : (
+          <PlugsIcon className="text-muted-foreground" />
+        )}
+      </Button>
+      {connect.isError && (
+        <span role="alert" className="text-xs text-destructive">
+          {connect.error.message}
+        </span>
+      )}
+    </>
+  )
+}
+
 /** Select / Unselect, shared by the list row and the grid card. */
 function useToggle(repo: Repo, selected: boolean) {
   const queryClient = useQueryClient()
@@ -449,6 +482,7 @@ function RepoRow({ repo, selected, pinned }: { repo: Repo; selected: boolean; pi
               {repoName(repo.nameWithOwner)}
             </a>
             {owner && selected && <PinButton repo={repo.nameWithOwner} pinned={pinned} />}
+            {owner && repo.initialized && !repo.isPrivate && <PortfolioButton repo={repo.nameWithOwner} />}
             <PublishedBadges repo={repo} />
           </div>
           <p className="flex items-center gap-1 truncate text-xs text-muted-foreground">
@@ -473,7 +507,7 @@ function RepoRow({ repo, selected, pinned }: { repo: Repo; selected: boolean; pi
             {toggle.isPending ? '…' : selected ? 'Unselect' : 'Select'}
           </Button>
         ) : (
-          <InitRepo repo={repo.nameWithOwner} pr={repo.initPr} />
+          <InitRepo repo={repo.nameWithOwner} pr={repo.initPr} isPrivate={repo.isPrivate} />
         )}
       </div>
       {toggle.isError && (
@@ -520,6 +554,7 @@ function RepoCard({ repo, selected, pinned }: { repo: Repo; selected: boolean; p
                 {repoName(repo.nameWithOwner)}
               </a>
               {owner && selected && <PinButton repo={repo.nameWithOwner} pinned={pinned} />}
+              {owner && repo.initialized && !repo.isPrivate && <PortfolioButton repo={repo.nameWithOwner} />}
             </div>
           </div>
           {repo.description && <p className="text-sm text-muted-foreground">{repo.description}</p>}
@@ -551,7 +586,7 @@ function RepoCard({ repo, selected, pinned }: { repo: Repo; selected: boolean; p
               {toggle.isPending ? '…' : selected ? 'Unselect' : 'Select'}
             </Button>
           ) : (
-            <InitRepo repo={repo.nameWithOwner} pr={repo.initPr} />
+            <InitRepo repo={repo.nameWithOwner} pr={repo.initPr} isPrivate={repo.isPrivate} />
           )}
         </CardFooter>}
       </Card>

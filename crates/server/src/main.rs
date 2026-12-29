@@ -25,6 +25,7 @@ use pop_core::meta::{MetaError, Metadata};
 use pop_core::modrinth;
 use pop_core::notifications::{self, Notification};
 use pop_core::overview::{self, Overview};
+use pop_core::portfolio;
 use pop_core::project::{self, ProjectOverview};
 use pop_core::pulls::{self, PullDetail};
 use pop_core::releases::{self, NewRelease, Published};
@@ -145,6 +146,10 @@ fn api(state: Shared) -> Router {
             "/api/projects/{owner}/{repo}/init",
             post(init_repo).layer(DefaultBodyLimit::max(MAX_IMAGES)),
         )
+        .route(
+            "/api/projects/{owner}/{repo}/portfolio",
+            post(connect_portfolio),
+        )
         .route("/api/projects/{owner}/{repo}/ideas", post(create_idea))
         .route(
             "/api/projects/{owner}/{repo}/releases",
@@ -251,6 +256,7 @@ async fn connection(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
         "signIn": s.auth.is_some(),
         "tokenFromEnv": is_set("GH_TOKEN") || is_set("GITHUB_TOKEN"),
         "modrinthToken": modrinth::has_token(),
+        "portfolioKeys": portfolio::has_keys(),
         "store": s.store.to_string(),
         "cloneDir": init::clone_dir().ok(),
     })))
@@ -429,6 +435,36 @@ async fn init_repo(
     });
     let kind = [(header::CONTENT_TYPE, "application/x-ndjson")];
     Ok((kind, Body::from_stream(stream)).into_response())
+}
+
+/// Saves the portfolio's keys in a repo that is already initialized.
+async fn connect_portfolio(
+    Path((owner, repo)): Path<(String, String)>,
+) -> Result<StatusCode, ApiError> {
+    let repo = format!("{owner}/{repo}");
+    let bad = |msg: String| ApiError(StatusCode::BAD_REQUEST, msg);
+    gh::parse_repo(&repo).map_err(bad)?;
+    let meta = gh::metadata(&repo).await?.map_err(|e| bad(e.to_string()))?;
+    if meta.portfolio == Some(false) {
+        return Err(bad(format!(
+            "{repo} has `portfolio: false` in its .project-metadata.mdx. Remove it first"
+        )));
+    }
+    if !portfolio::has_keys() {
+        return Err(bad(
+            "the server has no PORTFOLIO_API_URL and PORTFOLIO_API_KEY".into(),
+        ));
+    }
+    let connected = portfolio::connect(&repo)
+        .await
+        .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))?;
+    if connected {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(bad(format!(
+            "{repo} is private; the portfolio only shows public repos"
+        )))
+    }
 }
 
 #[derive(Deserialize)]
